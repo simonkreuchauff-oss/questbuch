@@ -1,0 +1,1035 @@
+/* =====================================================================
+   Questbuch – Alltag als Abenteuer
+   Eine Web-App ohne Build-Schritt. Daten liegen lokal im Browser und
+   werden (wenn in config.js eingetragen) über Supabase zwischen allen
+   Geräten synchronisiert.
+   ===================================================================== */
+(() => {
+  'use strict';
+
+  // -------------------------------------------------------------------
+  //  Konfiguration
+  // -------------------------------------------------------------------
+  const CFG = window.QUEST_CONFIG || {};
+  const SYNC_ENABLED = !!(CFG.supabaseUrl && CFG.supabaseAnonKey &&
+    !CFG.supabaseUrl.includes('DEIN-PROJEKT') && !CFG.supabaseAnonKey.includes('DEIN-'));
+  const APP_NAME = CFG.appName || 'Questbuch';
+  const STORE_KEY = 'questbuch.state.v1';
+
+  // -------------------------------------------------------------------
+  //  Spielregeln (hier lässt sich alles bequem anpassen)
+  // -------------------------------------------------------------------
+  const DIFF = {
+    tiny:   { label: 'Winzig', icon: '🌱', xp: 5,   coins: 1 },
+    easy:   { label: 'Leicht', icon: '🍃', xp: 10,  coins: 2 },
+    medium: { label: 'Mittel', icon: '🔥', xp: 25,  coins: 5 },
+    hard:   { label: 'Schwer', icon: '⚔️', xp: 50,  coins: 10 },
+    epic:   { label: 'Episch', icon: '🐉', xp: 100, coins: 20 }
+  };
+  const DIFF_ORDER = ['tiny', 'easy', 'medium', 'hard', 'epic'];
+
+  const SOURCES = {
+    self:    { label: 'Selbst',   icon: '✨' },
+    clinic:  { label: 'Klinik',   icon: '🏥' },
+    therapy: { label: 'Therapie', icon: '💬' }
+  };
+  const TYPES = { once: 'Einmalig', daily: 'Täglich', weekly: 'Wöchentlich' };
+  const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const AVATARS = ['🧙‍♀️', '🧝‍♀️', '🧚‍♀️', '🦸‍♀️', '👸', '🐱', '🦊', '🐼', '🦉', '🐢', '🌻', '🌙'];
+
+  // Titel ab bestimmtem Level
+  const TITLES = [
+    [1, 'Neuling'], [3, 'Wanderin'], [5, 'Abenteurerin'], [8, 'Heldin'],
+    [12, 'Meisterin'], [16, 'Legende'], [20, 'Mythos'], [30, 'Sternenwandlerin']
+  ];
+
+  // Wahrscheinlichkeit, beim Erledigen einen Gegenstand zu finden
+  const DROP_CHANCE = { tiny: 0.06, easy: 0.10, medium: 0.20, hard: 0.35, epic: 0.60 };
+  // Gewichtung der Seltenheit je Schwierigkeit
+  const RARITY_WEIGHTS = {
+    tiny:   { common: 75, rare: 20, epic: 4,  legendary: 1 },
+    easy:   { common: 70, rare: 23, epic: 6,  legendary: 1 },
+    medium: { common: 60, rare: 28, epic: 10, legendary: 2 },
+    hard:   { common: 45, rare: 33, epic: 17, legendary: 5 },
+    epic:   { common: 25, rare: 38, epic: 25, legendary: 12 },
+    level:  { common: 0,  rare: 60, epic: 30, legendary: 10 }
+  };
+  const RARITY = {
+    common:    { label: 'Gewöhnlich' },
+    rare:      { label: 'Selten' },
+    epic:      { label: 'Episch' },
+    legendary: { label: 'Legendär' }
+  };
+
+  const ITEMS = [
+    { id: 'tea',       e: '🍵', n: 'Warmer Tee',          r: 'common', d: 'Wärmt von innen. Eine Pause ist auch ein Schritt.' },
+    { id: 'candle',    e: '🕯️', n: 'Kerze der Ruhe',      r: 'common', d: 'Ein kleines Licht für dunklere Tage.' },
+    { id: 'feather',   e: '🪶', n: 'Leichte Feder',       r: 'common', d: 'Erinnert daran, dass nicht alles schwer sein muss.' },
+    { id: 'mushroom',  e: '🍄', n: 'Glückspilz',          r: 'common', d: 'Manchmal wächst Gutes ganz still.' },
+    { id: 'acorn',     e: '🌰', n: 'Eichel der Geduld',   r: 'common', d: 'Aus Kleinem wird mit Zeit etwas Großes.' },
+    { id: 'shell',     e: '🐚', n: 'Muschel',             r: 'common', d: 'Wer genau hinhört, hört das Meer.' },
+    { id: 'clover',    e: '🍀', n: 'Kleeblatt',           r: 'common', d: 'Vier Blätter, ein bisschen Glück.' },
+    { id: 'scroll',    e: '📜', n: 'Alte Schriftrolle',   r: 'common', d: 'Darauf steht: „Du machst das gut.“' },
+    { id: 'cookie',    e: '🍪', n: 'Abenteuerkeks',       r: 'common', d: 'Proviant für unterwegs.' },
+    { id: 'crystal',   e: '💎', n: 'Klarer Kristall',     r: 'rare',   d: 'Bringt Klarheit in trübe Gedanken.' },
+    { id: 'compass',   e: '🧭', n: 'Kompass',             r: 'rare',   d: 'Zeigt nicht nach Norden, sondern zu dir.' },
+    { id: 'orb',       e: '🔮', n: 'Kristallkugel',       r: 'rare',   d: 'Die Zukunft? Ein Tag nach dem anderen.' },
+    { id: 'moonstone', e: '🌙', n: 'Mondstein',           r: 'rare',   d: 'Leuchtet besonders an ruhigen Abenden.' },
+    { id: 'key',       e: '🗝️', n: 'Silberschlüssel',     r: 'rare',   d: 'Öffnet Türen, die gestern noch zu waren.' },
+    { id: 'plant',     e: '🪴', n: 'Kleine Pflanze',      r: 'rare',   d: 'Wächst mit jeder erledigten Quest.' },
+    { id: 'chime',     e: '🎐', n: 'Windspiel',           r: 'rare',   d: 'Klingt nach Sommer und offenen Fenstern.' },
+    { id: 'shield',    e: '🛡️', n: 'Holzschild',          r: 'rare',   d: 'Schützt vor zu strengen Gedanken.' },
+    { id: 'owl',       e: '🦉', n: 'Eulenfreundin',       r: 'epic',   d: 'Eine weise Begleiterin auf deiner Reise.' },
+    { id: 'rainbow',   e: '🌈', n: 'Regenbogensplitter',  r: 'epic',   d: 'Nach jedem Regen kommt etwas Buntes.' },
+    { id: 'book',      e: '📖', n: 'Buch der Weisheit',   r: 'epic',   d: 'Jede Seite: ein Tag, den du gemeistert hast.' },
+    { id: 'lantern',   e: '🏮', n: 'Laterne',             r: 'epic',   d: 'Leuchtet den Weg, auch wenn er neblig ist.' },
+    { id: 'fox',       e: '🦊', n: 'Fuchsgefährte',       r: 'epic',   d: 'Schlau, treu und immer an deiner Seite.' },
+    { id: 'dragon',    e: '🐉', n: 'Kleiner Drache',      r: 'legendary', d: 'Mutig wie du. Wächst mit dir.' },
+    { id: 'phoenix',   e: '🔥', n: 'Phönixfeder',         r: 'legendary', d: 'Steht für Neuanfänge – immer wieder.' },
+    { id: 'stardust',  e: '⭐', n: 'Sternenstaub',        r: 'legendary', d: 'Ein Stück Himmel für die Hosentasche.' },
+    { id: 'unicorn',   e: '🦄', n: 'Einhorn',             r: 'legendary', d: 'Selten, besonders – und echt.' }
+  ];
+  const ITEM_BY_ID = Object.fromEntries(ITEMS.map(i => [i.id, i]));
+
+  const ACH_BONUS = 10; // Münzen pro Erfolg
+  const ACHIEVEMENTS = [
+    { id: 'q1',     e: '👣', n: 'Erste Schritte',      d: 'Die erste Quest erledigt.',                  c: s => s.total >= 1 },
+    { id: 'q10',    e: '🥾', n: 'Auf dem Weg',          d: '10 Quests erledigt.',                        c: s => s.total >= 10 },
+    { id: 'q50',    e: '🗺️', n: 'Durchhalterin',        d: '50 Quests erledigt.',                        c: s => s.total >= 50 },
+    { id: 'q100',   e: '💯', n: 'Hundert Mal stark',    d: '100 Quests erledigt.',                       c: s => s.total >= 100 },
+    { id: 'q250',   e: '🏔️', n: 'Unaufhaltsam',         d: '250 Quests erledigt.',                       c: s => s.total >= 250 },
+    { id: 'l3',     e: '🌿', n: 'Wanderin',             d: 'Level 3 erreicht.',                          c: s => s.level >= 3 },
+    { id: 'l5',     e: '🎒', n: 'Abenteurerin',         d: 'Level 5 erreicht.',                          c: s => s.level >= 5 },
+    { id: 'l10',    e: '🏅', n: 'Heldin',               d: 'Level 10 erreicht.',                         c: s => s.level >= 10 },
+    { id: 'l20',    e: '👑', n: 'Mythos',               d: 'Level 20 erreicht.',                         c: s => s.level >= 20 },
+    { id: 's3',     e: '✨', n: 'Funke',                d: '3 Tage in Folge dabei (Ruhetage zählen).',   c: s => s.best >= 3 },
+    { id: 's7',     e: '🔥', n: 'Flamme',               d: '7 Tage in Folge dabei.',                     c: s => s.best >= 7 },
+    { id: 's30',    e: '🌋', n: 'Leuchtfeuer',          d: '30 Tage in Folge dabei.',                    c: s => s.best >= 30 },
+    { id: 'rest',   e: '🌙', n: 'Gut zu mir',           d: 'Den ersten Ruhetag genommen. Auch das zählt.', c: s => s.rest >= 1 },
+    { id: 'clinic', e: '🏥', n: 'Mitgenommen',          d: 'Die erste Klinik-Quest erledigt.',           c: s => (s.src.clinic || 0) >= 1 },
+    { id: 'ther1',  e: '💬', n: 'Drangeblieben',        d: 'Die erste Therapie-Quest erledigt.',         c: s => (s.src.therapy || 0) >= 1 },
+    { id: 'ther10', e: '🌱', n: 'Wurzeln schlagen',     d: '10 Therapie-Quests erledigt.',               c: s => (s.src.therapy || 0) >= 10 },
+    { id: 'self10', e: '💜', n: 'Eigene Wege',          d: '10 selbst ausgedachte Quests erledigt.',     c: s => (s.src.self || 0) >= 10 },
+    { id: 'week1',  e: '📅', n: 'Wochenwerk',           d: 'Die erste Wochen-Quest erledigt.',           c: s => (s.type.weekly || 0) >= 1 },
+    { id: 'daily30',e: '🔁', n: 'Routine',              d: '30 tägliche Quests erledigt.',               c: s => (s.type.daily || 0) >= 30 },
+    { id: 'hard',   e: '⚔️', n: 'Mutig',                d: 'Eine schwere oder epische Quest erledigt.',  c: s => (s.diff.hard || 0) + (s.diff.epic || 0) >= 1 },
+    { id: 'epic',   e: '🐉', n: 'Drachenbezwingerin',   d: 'Eine epische Quest erledigt.',               c: s => (s.diff.epic || 0) >= 1 },
+    { id: 'early',  e: '🌅', n: 'Frühaufsteherin',      d: 'Eine Quest vor 9 Uhr erledigt.',             c: s => s.early },
+    { id: 'busy',   e: '⚡', n: 'Volle Kraft',          d: '5 Quests an einem Tag erledigt.',            c: s => s.maxDay >= 5 },
+    { id: 'items5', e: '🎒', n: 'Sammlerin',            d: '5 verschiedene Gegenstände gefunden.',       c: s => s.uniqueItems >= 5 },
+    { id: 'items15',e: '🏰', n: 'Schatzkammer',         d: '15 verschiedene Gegenstände gefunden.',      c: s => s.uniqueItems >= 15 },
+    { id: 'legend', e: '🌟', n: 'Legendärer Fund',      d: 'Einen legendären Gegenstand gefunden.',      c: s => s.legendary >= 1 },
+    { id: 'reward', e: '🎁', n: 'Verdient!',            d: 'Die erste Belohnung eingelöst.',             c: s => s.purchases >= 1 }
+  ];
+
+  const PRAISE = [
+    'Stark gemacht!', 'Ein Schritt nach dem anderen.', 'Das zählt!', 'Gut gemacht!',
+    'Du kommst voran.', 'Wunderbar!', 'Schön, dass du drangeblieben bist.', 'Geschafft! 💜',
+    'Jede Quest macht dich stärker.', 'Klasse!'
+  ];
+
+  // -------------------------------------------------------------------
+  //  Hilfsfunktionen
+  // -------------------------------------------------------------------
+  const $ = (s, el = document) => el.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID()
+    : Date.now().toString(36) + Math.random().toString(36).slice(2));
+  const now = () => Date.now();
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const dateKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const parseKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const weekday = (d = new Date()) => ((d.getDay() + 6) % 7) + 1; // 1 = Mo … 7 = So
+  const weekKey = (d = new Date()) => {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    x.setDate(x.getDate() - (weekday(x) - 1));
+    return dateKey(x);
+  };
+  const today = () => dateKey();
+  const dayDiff = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
+  const fmtDate = (k) => parseKey(k).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
+  const fmtTs = (ts) => new Date(ts).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  // -------------------------------------------------------------------
+  //  Zustand
+  //  Jede Sammlung ist ein Objekt {id: Datensatz}. Datensätze tragen
+  //  updatedAt und werden beim Löschen nur markiert (deleted), damit
+  //  die Synchronisation zwischen Geräten sauber zusammenführen kann.
+  // -------------------------------------------------------------------
+  const COLLECTIONS = ['quests', 'completions', 'rewards', 'purchases', 'restDays', 'achievements', 'drops', 'levelRewards'];
+
+  function emptyState() {
+    const s = { settings: { name: '', avatar: '🧙‍♀️', updatedAt: 0 } };
+    COLLECTIONS.forEach(c => { s[c] = {}; });
+    return s;
+  }
+  function normalize(s) {
+    const e = emptyState();
+    if (!s || typeof s !== 'object') return e;
+    if (s.settings && typeof s.settings === 'object') e.settings = { ...e.settings, ...s.settings };
+    COLLECTIONS.forEach(c => { if (s[c] && typeof s[c] === 'object') e[c] = s[c]; });
+    return e;
+  }
+  function merge(a, b) {
+    a = normalize(a); b = normalize(b);
+    const out = emptyState();
+    out.settings = (b.settings.updatedAt || 0) > (a.settings.updatedAt || 0) ? b.settings : a.settings;
+    COLLECTIONS.forEach(c => {
+      const m = { ...a[c] };
+      for (const [id, rec] of Object.entries(b[c])) {
+        const cur = m[id];
+        if (!cur || (rec.updatedAt || 0) > (cur.updatedAt || 0)) m[id] = rec;
+      }
+      out[c] = m;
+    });
+    return out;
+  }
+
+  let state = loadLocal();
+  function loadLocal() {
+    try { return normalize(JSON.parse(localStorage.getItem(STORE_KEY))); }
+    catch { return emptyState(); }
+  }
+  function saveLocal() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+    catch (e) { console.warn('Speichern fehlgeschlagen', e); }
+  }
+  const alive = (coll) => Object.values(state[coll]).filter(x => !x.deleted);
+  function put(coll, obj) { obj.updatedAt = now(); state[coll][obj.id] = obj; return obj; }
+  function remove(coll, id) {
+    const o = state[coll][id];
+    if (o) { o.deleted = true; o.updatedAt = now(); }
+  }
+  function commit() { saveLocal(); render(); scheduleSync(); }
+
+  // -------------------------------------------------------------------
+  //  Abgeleitete Werte: Erfahrung, Level, Münzen, Serien
+  // -------------------------------------------------------------------
+  function totals() {
+    const comps = alive('completions');
+    const xp = comps.reduce((a, c) => a + (c.xp || 0), 0);
+    const earned = comps.reduce((a, c) => a + (c.coins || 0), 0) +
+      alive('achievements').reduce((a, x) => a + (x.bonus || 0), 0);
+    const spent = alive('purchases').reduce((a, p) => a + (p.cost || 0), 0);
+    return { xp, coins: Math.max(0, earned - spent), comps };
+  }
+  // Level 1→2 braucht 75 XP, danach jeweils 25 XP mehr pro Stufe.
+  function levelInfo(xp) {
+    let level = 1, base = 0, need = 75;
+    while (xp >= base + need) { base += need; level++; need = 50 + 25 * level; }
+    return { level, into: xp - base, need, pct: (xp - base) / need };
+  }
+  function titleFor(level) {
+    let t = TITLES[0][1];
+    for (const [l, name] of TITLES) if (level >= l) t = name;
+    return t;
+  }
+  function activeDays() {
+    const set = new Set(alive('completions').map(c => c.date));
+    alive('restDays').forEach(r => set.add(r.id));
+    return set;
+  }
+  function streaks() {
+    const days = activeDays();
+    let cur = 0;
+    const d = new Date();
+    if (!days.has(dateKey(d))) d.setDate(d.getDate() - 1); // heute zählt erst, wenn etwas passiert ist
+    while (days.has(dateKey(d))) { cur++; d.setDate(d.getDate() - 1); }
+    let best = 0, run = 0, prev = null;
+    for (const k of [...days].sort()) {
+      run = (prev && dayDiff(prev, k) === 1) ? run + 1 : 1;
+      best = Math.max(best, run); prev = k;
+    }
+    return { cur, best: Math.max(best, cur) };
+  }
+  function computeStats() {
+    const { xp, comps } = totals();
+    const st = streaks();
+    const count = (k) => comps.reduce((m, c) => { m[c[k]] = (m[c[k]] || 0) + 1; return m; }, {});
+    const perDay = count('date');
+    const drops = alive('drops');
+    return {
+      total: comps.length, xp, level: levelInfo(xp).level,
+      src: count('source'), type: count('type'), diff: count('difficulty'),
+      streak: st.cur, best: st.best, rest: alive('restDays').length,
+      early: comps.some(c => new Date(c.ts).getHours() < 9),
+      maxDay: Math.max(0, ...Object.values(perDay)),
+      days: Object.keys(perDay).length,
+      uniqueItems: new Set(drops.map(d => d.itemId)).size,
+      totalItems: drops.length,
+      legendary: drops.filter(d => ITEM_BY_ID[d.itemId]?.r === 'legendary').length,
+      purchases: alive('purchases').length
+    };
+  }
+
+  // -------------------------------------------------------------------
+  //  Quest-Logik
+  // -------------------------------------------------------------------
+  const compsFor = (qid) => alive('completions').filter(c => c.questId === qid);
+  function isDone(q) {
+    const cs = compsFor(q.id);
+    if (q.type === 'daily') return cs.some(c => c.date === today());
+    if (q.type === 'weekly') return cs.some(c => c.week === weekKey());
+    return cs.length > 0;
+  }
+  function isDueToday(q) {
+    if (q.type !== 'daily') return true;
+    const days = (q.weekdays && q.weekdays.length) ? q.weekdays : [1, 2, 3, 4, 5, 6, 7];
+    return days.includes(weekday());
+  }
+  function rollItem(weights) {
+    const total = Object.values(weights).reduce((a, b) => a + b, 0);
+    let r = Math.random() * total, rarity = 'common';
+    for (const [k, w] of Object.entries(weights)) { if (r < w) { rarity = k; break; } r -= w; }
+    return pick(ITEMS.filter(i => i.r === rarity));
+  }
+
+  function completeQuest(qid) {
+    const q = state.quests[qid];
+    if (!q || q.deleted || isDone(q)) return;
+    const before = levelInfo(totals().xp).level;
+    const d = DIFF[q.difficulty] || DIFF.easy;
+    const ts = now();
+    const c = {
+      id: uid(), questId: q.id, title: q.title, difficulty: q.difficulty, source: q.source,
+      type: q.type, date: today(), week: weekKey(), ts, xp: d.xp, coins: d.coins
+    };
+    const events = [];
+    if (Math.random() < (DROP_CHANCE[q.difficulty] ?? 0.1)) {
+      const item = rollItem(RARITY_WEIGHTS[q.difficulty] || RARITY_WEIGHTS.easy);
+      const drop = put('drops', { id: uid(), itemId: item.id, ts, reason: 'quest', completionId: c.id });
+      c.dropId = drop.id;
+      events.push({ kind: 'item', item });
+    }
+    put('completions', c);
+    const after = levelInfo(totals().xp).level;
+    for (let L = before + 1; L <= after; L++) {
+      const lr = state.levelRewards['L' + L];
+      let item = null;
+      if (!lr || lr.deleted) {
+        item = rollItem(RARITY_WEIGHTS.level);
+        const drop = put('drops', { id: uid(), itemId: item.id, ts, reason: 'level' });
+        put('levelRewards', { id: 'L' + L, level: L, dropId: drop.id });
+      }
+      events.unshift({ kind: 'level', level: L, item });
+    }
+    events.push(...checkAchievements());
+    commit();
+    toast(`+${d.xp} XP · +${d.coins} 🪙`, pick(PRAISE));
+    if (events.length) queueEvents(events);
+  }
+
+  function undoQuest(qid) {
+    const q = state.quests[qid];
+    if (!q) return;
+    const cs = compsFor(qid)
+      .filter(c => q.type === 'daily' ? c.date === today() : q.type === 'weekly' ? c.week === weekKey() : true)
+      .sort((a, b) => b.ts - a.ts);
+    const c = cs[0];
+    if (!c) return;
+    remove('completions', c.id);
+    if (c.dropId) remove('drops', c.dropId);
+    commit();
+    toast('Rückgängig gemacht');
+  }
+
+  function toggleRestDay() {
+    const t = today();
+    const r = state.restDays[t];
+    if (r && !r.deleted) {
+      remove('restDays', t);
+      commit();
+      toast('Ruhetag aufgehoben');
+    } else {
+      put('restDays', { id: t, ts: now() });
+      const ev = checkAchievements();
+      commit();
+      toast('Ruhetag 🌙', 'Ausruhen ist auch Fortschritt. Deine Serie bleibt.');
+      if (ev.length) queueEvents(ev);
+    }
+  }
+
+  function checkAchievements() {
+    const s = computeStats();
+    const ev = [];
+    for (const a of ACHIEVEMENTS) {
+      const ex = state.achievements[a.id];
+      if (ex && !ex.deleted) continue;
+      if (a.c(s)) {
+        put('achievements', { id: a.id, ts: now(), bonus: ACH_BONUS });
+        ev.push({ kind: 'ach', ach: a });
+      }
+    }
+    return ev;
+  }
+
+  function buyReward(rid) {
+    const r = state.rewards[rid];
+    if (!r || r.deleted) return;
+    const { coins } = totals();
+    if (coins < r.cost) { toast(`Noch ${r.cost - coins} 🪙 bis dahin`, 'Du schaffst das!'); return; }
+    confirmDialog(`„${r.title}“ für ${r.cost} 🪙 einlösen?`, 'Einlösen', () => {
+      put('purchases', { id: uid(), rewardId: r.id, title: r.title, emoji: r.emoji, cost: r.cost, ts: now() });
+      const ev = checkAchievements();
+      commit();
+      queueEvents([{ kind: 'reward', reward: r }, ...ev]);
+    });
+  }
+
+  // -------------------------------------------------------------------
+  //  Oberfläche
+  // -------------------------------------------------------------------
+  let tab = 'today';
+  let questFilter = 'all';
+  let collectionView = 'ach';
+
+  function render() {
+    renderHero();
+    const v = $('#view');
+    const fn = { today: viewToday, quests: viewQuests, rewards: viewRewards, collection: viewCollection, profile: viewProfile }[tab];
+    v.innerHTML = fn();
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    $('#fab').classList.toggle('hidden', !['today', 'quests', 'rewards'].includes(tab));
+  }
+
+  function syncBadge() {
+    if (!SYNC_ENABLED) return '<span class="sync-dot" title="Nur auf diesem Gerät">📱</span>';
+    if (!sync.session) return '<span class="sync-dot" title="Nicht angemeldet">☁️✕</span>';
+    const m = { ok: '☁️✓', busy: '☁️…', offline: '☁️⚠︎' }[sync.status] || '☁️';
+    return `<span class="sync-dot" title="Synchronisation">${m}</span>`;
+  }
+
+  function renderHero() {
+    const { xp, coins } = totals();
+    const li = levelInfo(xp);
+    const st = streaks();
+    const name = state.settings.name || 'Abenteurerin';
+    $('#hero').innerHTML = `
+      <div class="hero">
+        <div class="avatar">${esc(state.settings.avatar || '🧙‍♀️')}</div>
+        <div class="info">
+          <div class="row1"><span class="name">${esc(name)}</span><span class="lvl">Level ${li.level} · ${esc(titleFor(li.level))}</span></div>
+          <div class="xpbar"><div style="width:${Math.round(li.pct * 100)}%"></div></div>
+          <div class="row2">
+            <span>⭐ ${li.into}/${li.need} XP</span>
+            <span>🪙 ${coins}</span>
+            <span>🔥 ${st.cur} ${st.cur === 1 ? 'Tag' : 'Tage'}</span>
+            ${syncBadge()}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function questRow(q, opts = {}) {
+    const done = opts.done ?? isDone(q);
+    const d = DIFF[q.difficulty] || DIFF.easy;
+    const s = SOURCES[q.source] || SOURCES.self;
+    let extra = '';
+    if (opts.manage) {
+      if (q.type === 'daily') {
+        const wd = (q.weekdays && q.weekdays.length && q.weekdays.length < 7) ? q.weekdays.map(i => WEEKDAYS[i - 1]).join(' ') : 'jeden Tag';
+        extra = `<span class="badge">🔁 ${wd}</span>`;
+      } else if (q.type === 'weekly') extra = '<span class="badge">📅 1× pro Woche</span>';
+    }
+    if (q.type === 'once' && q.due && !done) {
+      const diff = dayDiff(today(), q.due);
+      const txt = diff === 0 ? 'heute' : diff === 1 ? 'morgen' : diff < 0 ? `geplant für ${fmtDate(q.due)}` : `bis ${fmtDate(q.due)}`;
+      extra += `<span class="badge">🗓️ ${txt}</span>`;
+    }
+    return `
+      <div class="quest src-${esc(q.source)} ${done ? 'done' : ''}">
+        ${opts.manage ? '' : `<button class="check" data-action="${done ? 'undo' : 'complete'}" data-id="${q.id}" aria-label="${done ? 'Rückgängig' : 'Erledigt'}">✓</button>`}
+        <div class="q-body" data-action="edit-quest" data-id="${q.id}">
+          <div class="q-title">${esc(q.title)}</div>
+          ${q.notes && !opts.manage ? `<div class="q-notes">${esc(q.notes)}</div>` : ''}
+          <div class="q-meta">
+            <span class="badge">${s.icon} ${s.label}</span>
+            <span class="badge">${d.icon} ${d.label}</span>
+            <span class="xp">+${d.xp} XP</span>
+            ${extra}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function greeting() {
+    const h = new Date().getHours();
+    const g = h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 17 ? 'Hallo' : h < 22 ? 'Guten Abend' : 'Gute Nacht';
+    const n = state.settings.name ? `, ${esc(state.settings.name)}` : '';
+    const d = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    return `<div class="greeting"><h1>${g}${n}</h1><p>${d}</p></div>`;
+  }
+
+  function viewToday() {
+    const quests = alive('quests');
+    const t = today();
+    const daily = quests.filter(q => q.type === 'daily' && isDueToday(q));
+    const weekly = quests.filter(q => q.type === 'weekly');
+    const once = quests.filter(q => q.type === 'once' && !isDone(q))
+      .sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.createdAt - b.createdAt);
+    const sortDone = (arr) => arr.map(q => ({ q, d: isDone(q) })).sort((a, b) => a.d - b.d || (a.q.createdAt - b.q.createdAt));
+    const todayComps = alive('completions').filter(c => c.date === t);
+    const rest = state.restDays[t] && !state.restDays[t].deleted;
+
+    let html = greeting();
+    if (SYNC_ENABLED && !sync.session) {
+      html += `<div class="card banner small">☁️ Melde dich im <button class="linkbtn" data-action="tab" data-tab="profile">Profil</button> an, damit deine Quests auf allen Geräten gleich sind.</div>`;
+    }
+    if (todayComps.length) {
+      const xp = todayComps.reduce((a, c) => a + c.xp, 0);
+      html += `<div class="card small">🎉 Heute geschafft: <b>${todayComps.length}</b> ${todayComps.length === 1 ? 'Quest' : 'Quests'} · <span class="xp">${xp} XP</span></div>`;
+    }
+
+    if (!quests.length) {
+      return html + `<div class="card empty"><span class="big">📜</span>Noch keine Quests.<br>Tippe unten auf <b>+</b> und leg deine erste an –<br>gern etwas ganz Kleines.</div>`;
+    }
+
+    if (daily.length) {
+      const doneN = daily.filter(isDone).length;
+      html += `<h2 class="section">Tägliche Quests <small>${doneN}/${daily.length}</small></h2>`;
+      html += sortDone(daily).map(x => questRow(x.q, { done: x.d })).join('');
+    }
+    if (weekly.length) {
+      const doneN = weekly.filter(isDone).length;
+      html += `<h2 class="section">Diese Woche <small>${doneN}/${weekly.length}</small></h2>`;
+      html += sortDone(weekly).map(x => questRow(x.q, { done: x.d })).join('');
+    }
+    if (once.length) {
+      html += `<h2 class="section">Offene Quests <small>${once.length}</small></h2>`;
+      html += once.map(q => questRow(q, { done: false })).join('');
+    }
+    const doneOnceToday = quests.filter(q => q.type === 'once' && todayComps.some(c => c.questId === q.id));
+    if (doneOnceToday.length) {
+      html += `<h2 class="section">Heute abgeschlossen</h2>` + doneOnceToday.map(q => questRow(q, { done: true })).join('');
+    }
+
+    if (rest) {
+      html += `<div class="card center" style="margin-top:18px">🌙 <b>Heute ist Ruhetag.</b><br><span class="muted small">Ausruhen ist auch Fortschritt – deine Serie bleibt erhalten.</span><br><button class="linkbtn small" data-action="rest" style="margin-top:6px">Ruhetag aufheben</button></div>`;
+    } else if (!todayComps.length) {
+      html += `<div class="card center" style="margin-top:18px"><span class="muted small">Heute geht nicht viel? Das ist okay.</span><br><button class="btn secondary small" data-action="rest" style="margin-top:8px">🌙 Ruhetag nehmen</button></div>`;
+    }
+    return html;
+  }
+
+  function viewQuests() {
+    const all = alive('quests').filter(q => questFilter === 'all' || q.source === questFilter);
+    const chips = [['all', 'Alle'], ...Object.entries(SOURCES).map(([k, v]) => [k, `${v.icon} ${v.label}`])]
+      .map(([k, l]) => `<button class="chipbtn ${questFilter === k ? 'active' : ''}" data-action="filter" data-f="${k}">${l}</button>`).join('');
+    let html = `<h2 class="section" style="margin-top:18px">Alle Quests</h2><div class="chips scroll">${chips}</div>`;
+    if (!all.length) return html + `<div class="card empty" style="margin-top:10px"><span class="big">🧭</span>Hier ist noch nichts.<br>Mit <b>+</b> legst du eine Quest an.</div>`;
+    const groups = [
+      ['Täglich', all.filter(q => q.type === 'daily')],
+      ['Wöchentlich', all.filter(q => q.type === 'weekly')],
+      ['Einmalig – offen', all.filter(q => q.type === 'once' && !isDone(q))]
+    ];
+    for (const [label, qs] of groups) {
+      if (!qs.length) continue;
+      html += `<h2 class="section">${label} <small>${qs.length}</small></h2>` + qs.map(q => questRow(q, { manage: true, done: false })).join('');
+    }
+    const finished = all.filter(q => q.type === 'once' && isDone(q));
+    if (finished.length) {
+      html += `<details><summary>Erledigte einmalige Quests (${finished.length})</summary>${finished.map(q => questRow(q, { manage: true, done: true })).join('')}</details>`;
+    }
+    return html;
+  }
+
+  function viewRewards() {
+    const { coins } = totals();
+    const rewards = alive('rewards').sort((a, b) => a.cost - b.cost);
+    let html = `<h2 class="section" style="margin-top:18px">Belohnungen</h2>
+      <div class="card row"><span style="font-size:34px">🪙</span><div class="grow"><b class="coins" style="font-size:24px">${coins}</b><div class="muted small">Münzen – verdient mit Quests und Erfolgen</div></div></div>`;
+    if (!rewards.length) {
+      html += `<div class="card empty"><span class="big">🎁</span>Lege dir eigene Belohnungen an,<br>die du dir mit Münzen gönnen kannst.<br><span class="small">z. B. „Lieblingskuchen“, „Kinoabend“, „Schaumbad“</span><br><br><button class="btn small" data-action="new-reward">Belohnung anlegen</button></div>`;
+    } else {
+      html += rewards.map(r => {
+        const can = coins >= r.cost;
+        return `<div class="card row">
+          <span style="font-size:28px">${esc(r.emoji || '🎁')}</span>
+          <div class="grow" data-action="edit-reward" data-id="${r.id}" style="cursor:pointer"><b>${esc(r.title)}</b><div class="coins small">${r.cost} 🪙</div></div>
+          <button class="btn small ${can ? '' : 'secondary'}" data-action="buy" data-id="${r.id}">${can ? 'Einlösen' : `noch ${r.cost - coins}`}</button>
+        </div>`;
+      }).join('');
+    }
+    const purchases = alive('purchases').sort((a, b) => b.ts - a.ts).slice(0, 15);
+    if (purchases.length) {
+      html += `<h2 class="section">Zuletzt gegönnt</h2><div class="card">` +
+        purchases.map(p => `<div class="list-item"><span>${esc(p.emoji || '🎁')}</span><span class="grow">${esc(p.title)}</span><span class="muted small">${fmtTs(p.ts)}</span></div>`).join('') + `</div>`;
+    }
+    return html;
+  }
+
+  function viewCollection() {
+    const unlocked = ACHIEVEMENTS.filter(a => state.achievements[a.id] && !state.achievements[a.id].deleted).length;
+    const drops = alive('drops');
+    const counts = drops.reduce((m, d) => { m[d.itemId] = (m[d.itemId] || 0) + 1; return m; }, {});
+    const found = Object.keys(counts).length;
+    let html = `<div class="chips" style="margin-top:18px">
+      <button class="chipbtn ${collectionView === 'ach' ? 'active' : ''}" data-action="cview" data-v="ach">🏆 Erfolge ${unlocked}/${ACHIEVEMENTS.length}</button>
+      <button class="chipbtn ${collectionView === 'items' ? 'active' : ''}" data-action="cview" data-v="items">🎒 Inventar ${found}/${ITEMS.length}</button>
+    </div><div style="height:12px"></div>`;
+    if (collectionView === 'ach') {
+      html += `<div class="grid">` + ACHIEVEMENTS.map(a => {
+        const u = state.achievements[a.id] && !state.achievements[a.id].deleted;
+        return `<div class="tile ${u ? '' : 'locked'}" data-action="show-ach" data-id="${a.id}"><span class="em">${u ? a.e : '🔒'}</span><span class="nm">${esc(a.n)}</span></div>`;
+      }).join('') + `</div>`;
+    } else {
+      html += `<div class="grid">` + ITEMS.map(i => {
+        const n = counts[i.id] || 0;
+        return n
+          ? `<div class="tile ${i.r}" data-action="show-item" data-id="${i.id}">${n > 1 ? `<span class="count">×${n}</span>` : ''}<span class="em">${i.e}</span><span class="nm">${esc(i.n)}</span></div>`
+          : `<div class="tile locked"><span class="em">❔</span><span class="nm muted">???</span></div>`;
+      }).join('') + `</div><p class="muted small center">Gegenstände findest du zufällig beim Erledigen von Quests – je schwieriger, desto eher. Bei jedem Level-Aufstieg gibt es einen garantiert.</p>`;
+    }
+    return html;
+  }
+
+  function viewProfile() {
+    const s = computeStats();
+    const st = streaks();
+    let html = `<h2 class="section" style="margin-top:18px">Profil</h2>
+      <div class="card">
+        <label class="field"><span class="lbl">Name</span><input type="text" id="p-name" value="${esc(state.settings.name)}" placeholder="Wie möchtest du heißen?" maxlength="40"></label>
+        <span class="lbl">Avatar</span>
+        <div class="chips">${AVATARS.map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${a}</button>`).join('')}</div>
+      </div>
+      <h2 class="section">Statistik</h2>
+      <div class="stats">
+        <div class="stat"><b>${s.total}</b><span>Quests erledigt</span></div>
+        <div class="stat"><b>${s.xp}</b><span>Erfahrungspunkte</span></div>
+        <div class="stat"><b>${st.cur}</b><span>Tage-Serie aktuell</span></div>
+        <div class="stat"><b>${st.best}</b><span>Längste Serie</span></div>
+        <div class="stat"><b>${s.days}</b><span>Aktive Tage</span></div>
+        <div class="stat"><b>${s.rest}</b><span>Ruhetage</span></div>
+        <div class="stat"><b>${s.totalItems}</b><span>Gegenstände</span></div>
+        <div class="stat"><b>${s.purchases}</b><span>Belohnungen gegönnt</span></div>
+      </div>`;
+
+    // Synchronisation
+    html += `<h2 class="section">Synchronisation</h2><div class="card">`;
+    if (!SYNC_ENABLED) {
+      html += `<p class="small muted" style="margin:0">Die Daten liegen nur auf diesem Gerät. Für die Synchronisation trägt man in <code>config.js</code> die Supabase-Zugangsdaten ein (siehe Anleitung).</p>`;
+    } else if (!sync.client) {
+      html += `<p class="small muted" style="margin:0">${sync.error ? '⚠️ ' + esc(sync.error) : 'Verbinde …'}</p>`;
+    } else if (!sync.session) {
+      html += `<form id="login-form">
+        <label class="field"><span class="lbl">E-Mail</span><input type="email" name="email" autocomplete="username" required></label>
+        <label class="field"><span class="lbl">Passwort</span><input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="btn block" type="submit">Anmelden</button>
+        <p class="hint">Was du bisher auf diesem Gerät eingetragen hast, wird beim Anmelden übernommen.</p>
+      </form>`;
+    } else {
+      const st2 = { ok: '✓ synchronisiert', busy: 'synchronisiere …', offline: '⚠️ offline – wird nachgeholt' }[sync.status] || '';
+      html += `<div class="row"><div class="grow small">Angemeldet als <b>${esc(sync.session.user.email)}</b><br><span class="muted">${st2}${sync.last ? ' · ' + sync.last.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : ''}</span></div>
+        <button class="btn secondary small" data-action="sync-now">Jetzt</button></div>
+        <button class="linkbtn small" data-action="logout" style="margin-top:10px">Abmelden</button>`;
+    }
+    html += `</div>`;
+
+    // Verlauf
+    const recent = alive('completions').sort((a, b) => b.ts - a.ts).slice(0, 20);
+    if (recent.length) {
+      html += `<h2 class="section">Verlauf</h2><div class="card">` + recent.map(c =>
+        `<div class="list-item"><span>${(SOURCES[c.source] || SOURCES.self).icon}</span><span class="grow">${esc(c.title)}</span><span class="xp small">+${c.xp}</span><span class="muted small">${fmtTs(c.ts)}</span></div>`).join('') + `</div>`;
+    }
+
+    html += `<h2 class="section">Sicherung</h2><div class="card">
+      <div class="row" style="gap:8px; flex-wrap:wrap">
+        <button class="btn secondary small" data-action="export">⬇️ Sicherung speichern</button>
+        <label class="btn secondary small" style="cursor:pointer">⬆️ Sicherung laden<input type="file" id="import-file" accept="application/json,.json" hidden></label>
+      </div>
+      <p class="hint">Beim Laden einer Sicherung wird nichts überschrieben, sondern zusammengeführt.</p>
+    </div>
+    <p class="center muted small">${esc(APP_NAME)} · mit 💜 gebaut</p>`;
+    return html;
+  }
+
+  // -------------------------------------------------------------------
+  //  Dialoge
+  // -------------------------------------------------------------------
+  let modalOpen = false;
+  const eventQueue = [];
+
+  function openModal(html, onMount) {
+    const root = $('#modal-root');
+    root.innerHTML = `<div class="backdrop"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
+    modalOpen = true;
+    const bd = root.firstElementChild;
+    bd.addEventListener('click', (e) => { if (e.target === bd) closeModal(); });
+    if (onMount) onMount(bd.firstElementChild);
+  }
+  function closeModal() {
+    $('#modal-root').innerHTML = '';
+    modalOpen = false;
+    setTimeout(nextEvent, 120);
+  }
+  function confirmDialog(text, okLabel, onOk, danger = false) {
+    openModal(`<h3>${esc(text)}</h3><div class="actions">
+      <button class="btn secondary" data-m="cancel">Abbrechen</button>
+      <button class="btn ${danger ? 'danger' : ''}" data-m="ok">${esc(okLabel)}</button></div>`, (el) => {
+      el.querySelector('[data-m=cancel]').onclick = closeModal;
+      el.querySelector('[data-m=ok]').onclick = () => { closeModal(); onOk(); };
+    });
+  }
+
+  function questEditor(q) {
+    const isNew = !q;
+    q = q || { title: '', notes: '', source: 'self', difficulty: 'easy', type: 'once', weekdays: [1, 2, 3, 4, 5, 6, 7], due: '' };
+    const radio = (name, entries, val) => entries.map(([k, l]) =>
+      `<label class="chip"><input type="radio" name="${name}" value="${k}" ${val === k ? 'checked' : ''}><span>${l}</span></label>`).join('');
+    const wd = q.weekdays && q.weekdays.length ? q.weekdays : [1, 2, 3, 4, 5, 6, 7];
+    openModal(`
+      <h3>${isNew ? 'Neue Quest' : 'Quest bearbeiten'}</h3>
+      <form id="quest-form">
+        <label class="field"><span class="lbl">Was ist zu tun?</span>
+          <input type="text" name="title" value="${esc(q.title)}" required maxlength="120" placeholder="z. B. 10 Minuten spazieren gehen"></label>
+        <label class="field"><span class="lbl">Notiz (optional)</span>
+          <textarea name="notes" maxlength="1000" placeholder="Details, Hinweise der Therapeutin …">${esc(q.notes)}</textarea></label>
+        <div class="field"><span class="lbl">Woher kommt die Quest?</span>
+          <div class="chips">${radio('source', Object.entries(SOURCES).map(([k, v]) => [k, `${v.icon} ${v.label}`]), q.source)}</div></div>
+        <div class="field" style="margin-top:14px"><span class="lbl">Wie anstrengend fühlt es sich an?</span>
+          <div class="chips">${radio('difficulty', DIFF_ORDER.map(k => [k, `${DIFF[k].icon} ${DIFF[k].label} · ${DIFF[k].xp}`]), q.difficulty)}</div>
+          <div class="hint">Es zählt, wie schwer es sich für dich anfühlt – nicht, wie es von außen aussieht.</div></div>
+        <div class="field" style="margin-top:14px"><span class="lbl">Wie oft?</span>
+          <div class="chips">${radio('type', Object.entries(TYPES), q.type)}</div></div>
+        <div class="field" id="f-weekdays" style="margin-top:14px"><span class="lbl">An welchen Tagen?</span>
+          <div class="chips">${WEEKDAYS.map((l, i) => `<label class="chip"><input type="checkbox" name="wd" value="${i + 1}" ${wd.includes(i + 1) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
+        <label class="field" id="f-due" style="margin-top:14px"><span class="lbl">Geplant für (optional)</span>
+          <input type="date" name="due" value="${esc(q.due || '')}"></label>
+        <div class="actions">
+          <button type="button" class="btn secondary" data-m="cancel">Abbrechen</button>
+          <button type="submit" class="btn">Speichern</button>
+        </div>
+        ${isNew ? '' : '<button type="button" class="btn danger block" data-m="delete" style="margin-top:8px">Quest löschen</button>'}
+      </form>`, (el) => {
+      const form = el.querySelector('form');
+      const toggleFields = () => {
+        const t = form.type.value;
+        el.querySelector('#f-weekdays').style.display = t === 'daily' ? '' : 'none';
+        el.querySelector('#f-due').style.display = t === 'once' ? '' : 'none';
+      };
+      form.querySelectorAll('input[name=type]').forEach(i => i.addEventListener('change', toggleFields));
+      toggleFields();
+      if (isNew) setTimeout(() => form.title.focus(), 250);
+      el.querySelector('[data-m=cancel]').onclick = closeModal;
+      const del = el.querySelector('[data-m=delete]');
+      if (del) del.onclick = () => {
+        closeModal();
+        setTimeout(() => confirmDialog(`„${q.title}“ löschen?`, 'Löschen', () => {
+          remove('quests', q.id); commit(); toast('Quest gelöscht');
+        }, true), 150);
+      };
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const title = String(fd.get('title') || '').trim();
+        if (!title) return;
+        let weekdays = fd.getAll('wd').map(Number);
+        if (!weekdays.length) weekdays = [1, 2, 3, 4, 5, 6, 7];
+        const rec = {
+          ...(isNew ? { id: uid(), createdAt: now() } : state.quests[q.id]),
+          title, notes: String(fd.get('notes') || '').trim(),
+          source: fd.get('source'), difficulty: fd.get('difficulty'), type: fd.get('type'),
+          weekdays, due: fd.get('type') === 'once' ? (fd.get('due') || '') : ''
+        };
+        put('quests', rec);
+        closeModal(); commit();
+        toast(isNew ? 'Quest angelegt 📜' : 'Gespeichert');
+      };
+    });
+  }
+
+  const REWARD_EMOJIS = ['🎁', '🍰', '🎬', '🛁', '📚', '☕', '🍦', '🎮', '🌸', '🛍️', '🎨', '🧖‍♀️', '🍕', '🎧', '🌳', '💐'];
+  function rewardEditor(r) {
+    const isNew = !r;
+    r = r || { title: '', cost: 30, emoji: '🎁' };
+    openModal(`
+      <h3>${isNew ? 'Neue Belohnung' : 'Belohnung bearbeiten'}</h3>
+      <form id="reward-form">
+        <label class="field"><span class="lbl">Womit belohnst du dich?</span>
+          <input type="text" name="title" value="${esc(r.title)}" required maxlength="80" placeholder="z. B. Kinoabend"></label>
+        <label class="field"><span class="lbl">Preis in Münzen</span>
+          <input type="number" name="cost" value="${Number(r.cost) || 30}" min="1" max="100000" required inputmode="numeric">
+          <div class="hint">Zur Orientierung: eine mittlere Quest bringt 5 🪙, ein Erfolg 10 🪙.</div></label>
+        <span class="lbl">Symbol</span>
+        <div class="chips">${REWARD_EMOJIS.map(e => `<label class="chip"><input type="radio" name="emoji" value="${e}" ${r.emoji === e ? 'checked' : ''}><span style="font-size:20px">${e}</span></label>`).join('')}</div>
+        <div class="actions">
+          <button type="button" class="btn secondary" data-m="cancel">Abbrechen</button>
+          <button type="submit" class="btn">Speichern</button>
+        </div>
+        ${isNew ? '' : '<button type="button" class="btn danger block" data-m="delete" style="margin-top:8px">Belohnung löschen</button>'}
+      </form>`, (el) => {
+      const form = el.querySelector('form');
+      el.querySelector('[data-m=cancel]').onclick = closeModal;
+      const del = el.querySelector('[data-m=delete]');
+      if (del) del.onclick = () => { remove('rewards', r.id); closeModal(); commit(); toast('Belohnung gelöscht'); };
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const title = String(fd.get('title') || '').trim();
+        const cost = Math.max(1, Math.round(Number(fd.get('cost')) || 1));
+        if (!title) return;
+        put('rewards', { ...(isNew ? { id: uid(), createdAt: now() } : state.rewards[r.id]), title, cost, emoji: fd.get('emoji') || '🎁' });
+        closeModal(); commit();
+      };
+    });
+  }
+
+  // Ereignisse (Level-Aufstieg, Fund, Erfolg) nacheinander feiern
+  function queueEvents(events) {
+    eventQueue.push(...events);
+    if (!modalOpen) nextEvent();
+  }
+  function nextEvent() {
+    if (modalOpen || !eventQueue.length) return;
+    const ev = eventQueue.shift();
+    let html = '';
+    if (ev.kind === 'level') {
+      confetti();
+      html = `<div class="celebrate"><span class="big">🎉</span><h3>Level ${ev.level}!</h3>
+        <p>Du bist jetzt <b>${esc(titleFor(ev.level))}</b>.</p>
+        ${ev.item ? `<p style="margin-top:14px">Als Geschenk bekommst du:</p><div style="font-size:44px">${ev.item.e}</div><b>${esc(ev.item.n)}</b><div class="rarity r-${ev.item.r}">${RARITY[ev.item.r].label}</div>` : ''}</div>`;
+    } else if (ev.kind === 'item') {
+      html = `<div class="celebrate"><p>Du hast etwas gefunden!</p><span class="big">${ev.item.e}</span>
+        <h3>${esc(ev.item.n)}</h3><div class="rarity r-${ev.item.r}">${RARITY[ev.item.r].label}</div>
+        <p style="margin-top:8px">${esc(ev.item.d)}</p></div>`;
+      if (ev.item.r === 'legendary' || ev.item.r === 'epic') confetti();
+    } else if (ev.kind === 'ach') {
+      html = `<div class="celebrate"><p>Erfolg freigeschaltet!</p><span class="big">${ev.ach.e}</span>
+        <h3>${esc(ev.ach.n)}</h3><p>${esc(ev.ach.d)}</p><p class="coins">+${ACH_BONUS} 🪙</p></div>`;
+    } else if (ev.kind === 'reward') {
+      confetti();
+      html = `<div class="celebrate"><span class="big">${esc(ev.reward.emoji || '🎁')}</span>
+        <h3>Gönn dir: ${esc(ev.reward.title)}</h3><p>Hast du dir verdient. Viel Freude damit!</p></div>`;
+    }
+    openModal(html + `<div class="actions"><button class="btn" data-m="ok">Weiter</button></div>`, (el) => {
+      el.querySelector('[data-m=ok]').onclick = closeModal;
+    });
+  }
+
+  function infoModal(emoji, title, text, sub = '') {
+    openModal(`<div class="celebrate"><span class="big">${emoji}</span><h3>${esc(title)}</h3>${sub}<p>${esc(text)}</p></div>
+      <div class="actions"><button class="btn" data-m="ok">Schließen</button></div>`, (el) => {
+      el.querySelector('[data-m=ok]').onclick = closeModal;
+    });
+  }
+
+  function toast(text, sub = '') {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = esc(text) + (sub ? `<small>${esc(sub)}</small>` : '');
+    $('#toast-root').appendChild(el);
+    setTimeout(() => { el.style.transition = 'opacity .4s'; el.style.opacity = '0'; }, 2200);
+    setTimeout(() => el.remove(), 2700);
+  }
+
+  function confetti() {
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const bits = ['✨', '⭐', '💜', '🎉', '🌟', '💫'];
+    for (let i = 0; i < 24; i++) {
+      const s = document.createElement('span');
+      s.className = 'confetti';
+      s.textContent = pick(bits);
+      s.style.left = Math.random() * 100 + 'vw';
+      s.style.animationDuration = (1.8 + Math.random() * 1.6) + 's';
+      s.style.animationDelay = Math.random() * 0.4 + 's';
+      document.body.appendChild(s);
+      setTimeout(() => s.remove(), 4000);
+    }
+  }
+
+  // -------------------------------------------------------------------
+  //  Bedienung (ein zentraler Klick-Handler)
+  // -------------------------------------------------------------------
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-action], #tabs button, #fab');
+    if (!t) return;
+    if (t.id === 'fab') {
+      if (tab === 'rewards') rewardEditor(); else questEditor();
+      return;
+    }
+    if (t.dataset.tab && !t.dataset.action) { tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
+    const id = t.dataset.id;
+    switch (t.dataset.action) {
+      case 'complete': {
+        const row = t.closest('.quest');
+        if (row) row.classList.add('done');
+        setTimeout(() => completeQuest(id), 180);
+        break;
+      }
+      case 'undo': {
+        const q = state.quests[id];
+        confirmDialog(`„${q ? q.title : ''}“ wieder als offen markieren?`, 'Rückgängig', () => undoQuest(id));
+        break;
+      }
+      case 'edit-quest': if (state.quests[id]) questEditor(state.quests[id]); break;
+      case 'rest': toggleRestDay(); break;
+      case 'tab': tab = t.dataset.tab; render(); window.scrollTo(0, 0); break;
+      case 'filter': questFilter = t.dataset.f; render(); break;
+      case 'cview': collectionView = t.dataset.v; render(); break;
+      case 'new-reward': rewardEditor(); break;
+      case 'edit-reward': if (state.rewards[id]) rewardEditor(state.rewards[id]); break;
+      case 'buy': buyReward(id); break;
+      case 'avatar':
+        state.settings = { ...state.settings, avatar: t.dataset.a, updatedAt: now() };
+        commit(); break;
+      case 'show-ach': {
+        const a = ACHIEVEMENTS.find(x => x.id === id);
+        const rec = state.achievements[id];
+        if (rec && !rec.deleted) infoModal(a.e, a.n, a.d, `<p class="muted small">freigeschaltet am ${fmtTs(rec.ts)}</p>`);
+        else infoModal('🔒', a.n, a.d, '<p class="muted small">noch nicht freigeschaltet</p>');
+        break;
+      }
+      case 'show-item': {
+        const i = ITEM_BY_ID[id];
+        infoModal(i.e, i.n, i.d, `<div class="rarity r-${i.r}">${RARITY[i.r].label}</div>`);
+        break;
+      }
+      case 'export': exportData(); break;
+      case 'sync-now': syncNow(); break;
+      case 'logout': confirmDialog('Abmelden?', 'Abmelden', () => sync.client.auth.signOut()); break;
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'p-name') {
+      state.settings = { ...state.settings, name: e.target.value.trim(), updatedAt: now() };
+      commit();
+    }
+    if (e.target.id === 'import-file') importData(e.target.files[0]);
+  });
+
+  document.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'login-form') return;
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Melde an …';
+    const { error } = await sync.client.auth.signInWithPassword({
+      email: String(fd.get('email')).trim(), password: String(fd.get('password'))
+    });
+    if (error) {
+      btn.disabled = false; btn.textContent = 'Anmelden';
+      toast('Anmeldung fehlgeschlagen', error.message === 'Invalid login credentials' ? 'E-Mail oder Passwort stimmt nicht.' : error.message);
+    } else toast('Angemeldet ✨');
+  });
+
+  function exportData() {
+    const blob = new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `questbuch-sicherung-${today()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  function importData(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        state = merge(state, data);
+        commit();
+        toast('Sicherung geladen ✓');
+      } catch { toast('Die Datei konnte nicht gelesen werden.'); }
+    };
+    reader.readAsText(file);
+  }
+
+  // -------------------------------------------------------------------
+  //  Synchronisation über Supabase
+  //  Pro Person eine Zeile mit dem gesamten Zustand. Vor jedem Hochladen
+  //  wird der Stand vom Server geholt und zusammengeführt, so geht auf
+  //  keinem Gerät etwas verloren.
+  // -------------------------------------------------------------------
+  const sync = { client: null, session: null, status: 'idle', running: false, pending: false, timer: null, last: null, error: '' };
+
+  function setSyncStatus(s) { sync.status = s; renderHero(); }
+  function scheduleSync() {
+    if (!sync.session) return;
+    clearTimeout(sync.timer);
+    sync.timer = setTimeout(syncNow, 1200);
+  }
+  async function syncNow() {
+    if (!sync.client || !sync.session) return;
+    if (sync.running) { sync.pending = true; return; }
+    sync.running = true;
+    setSyncStatus('busy');
+    try {
+      const userId = sync.session.user.id;
+      const { data, error } = await sync.client.from('quest_state').select('data').eq('user_id', userId).maybeSingle();
+      if (error) throw error;
+      const remote = data ? normalize(data.data) : null;
+      const merged = remote ? merge(state, remote) : state;
+      const localChanged = JSON.stringify(merged) !== JSON.stringify(state);
+      const remoteChanged = !remote || JSON.stringify(merged) !== JSON.stringify(remote);
+      if (localChanged) { state = merged; saveLocal(); }
+      if (remoteChanged) {
+        const { error: e2 } = await sync.client.from('quest_state')
+          .upsert({ user_id: userId, data: merged, updated_at: new Date().toISOString() });
+        if (e2) throw e2;
+      }
+      sync.last = new Date();
+      sync.status = 'ok';
+      if (localChanged && !modalOpen) render(); else renderHero();
+    } catch (err) {
+      console.warn('Sync-Fehler', err);
+      setSyncStatus('offline');
+    } finally {
+      sync.running = false;
+      if (sync.pending) { sync.pending = false; syncNow(); }
+    }
+  }
+  async function initSync() {
+    if (!SYNC_ENABLED) return;
+    try {
+      const mod = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+      sync.client = mod.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+      });
+      const { data } = await sync.client.auth.getSession();
+      sync.session = data.session;
+      sync.client.auth.onAuthStateChange((_evt, session) => {
+        const was = !!sync.session;
+        sync.session = session;
+        if (!modalOpen) render();
+        if (session && !was) syncNow();
+      });
+      render();
+      if (sync.session) syncNow();
+    } catch (err) {
+      console.error(err);
+      sync.error = 'Synchronisation konnte nicht geladen werden (offline?). Die App funktioniert trotzdem.';
+      render();
+    }
+  }
+
+  // Beim Zurückkehren zur App: aktualisieren (neuer Tag, andere Geräte)
+  let lastDay = today();
+  function refresh() {
+    if (today() !== lastDay) { lastDay = today(); if (!modalOpen) render(); }
+    syncNow();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+  window.addEventListener('focus', refresh);
+  window.addEventListener('online', () => syncNow());
+  setInterval(() => {
+    if (today() !== lastDay) { lastDay = today(); if (!modalOpen) render(); }
+    if (document.visibilityState === 'visible') syncNow();
+  }, 60000);
+
+  // -------------------------------------------------------------------
+  //  Start
+  // -------------------------------------------------------------------
+  document.title = APP_NAME;
+  render();
+  initSync();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
+  // Für Tests im Browser erreichbar
+  window.__questbuch = { get state() { return state; }, levelInfo, computeStats, merge };
+})();
