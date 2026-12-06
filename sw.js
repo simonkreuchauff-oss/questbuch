@@ -1,8 +1,8 @@
 // Service Worker: macht die App offline nutzbar.
 // Bei jeder Änderung an den App-Dateien die Versionsnummer erhöhen.
-const CACHE = 'questbuch-v2';
+const CACHE = 'questbuch-v4';
 const ASSETS = [
-  './', './index.html', './styles.css', './app.js', './config.js',
+  './', './index.html', './styles.css', './app.js', './icons.js', './config.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './icons/apple-touch-icon.png', './icons/favicon.png'
 ];

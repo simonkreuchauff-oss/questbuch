@@ -83,13 +83,21 @@
     { id: 'rainbow',   e: '🌈', n: 'Regenbogensplitter',  r: 'epic',   d: 'Nach jedem Regen kommt etwas Buntes.' },
     { id: 'book',      e: '📖', n: 'Buch der Weisheit',   r: 'epic',   d: 'Jede Seite: ein Tag, den du gemeistert hast.' },
     { id: 'lantern',   e: '🏮', n: 'Laterne',             r: 'epic',   d: 'Leuchtet den Weg, auch wenn er neblig ist.' },
-    { id: 'fox',       e: '🦊', n: 'Fuchsgefährte',       r: 'epic',   d: 'Schlau, treu und immer an deiner Seite.' },
+    { id: 'fox',       e: '🐱', n: 'Katzengefährte',       r: 'epic',   d: 'Schlau, treu und immer an deiner Seite.' },
     { id: 'dragon',    e: '🐉', n: 'Kleiner Drache',      r: 'legendary', d: 'Mutig wie du. Wächst mit dir.' },
     { id: 'phoenix',   e: '🔥', n: 'Phönixfeder',         r: 'legendary', d: 'Steht für Neuanfänge – immer wieder.' },
     { id: 'stardust',  e: '⭐', n: 'Sternenstaub',        r: 'legendary', d: 'Ein Stück Himmel für die Hosentasche.' },
     { id: 'unicorn',   e: '🦄', n: 'Einhorn',             r: 'legendary', d: 'Selten, besonders – und echt.' }
   ];
   const ITEM_BY_ID = Object.fromEntries(ITEMS.map(i => [i.id, i]));
+
+  // SVG-Icons aus icons.js. Fehlt die Datei, werden weiter die Emojis gezeigt.
+  const ico = (kind, id, size) => (window.qbIcon && window.qbIcon(kind, id, size)) || '';
+  const itemIcon = (i, size) => ico('item', i.id, size) || i.e;
+  const achIcon = (a, size) => ico('ach', a.id, size) || a.e;
+  const diffIcon = (k) => ico('ui', 'd-' + k, 16) || (DIFF[k] || DIFF.easy).icon;
+  const avatarIcon = (e, size) => (window.qbAvatar && window.qbAvatar(e, size)) || esc(e);
+  const srcIcon = (k) => ico('ui', k, 16) || (SOURCES[k] || SOURCES.self).icon;
 
   const ACH_BONUS = 10; // Münzen pro Erfolg
   const ACHIEVEMENTS = [
@@ -396,9 +404,9 @@
   }
 
   function syncBadge() {
-    if (!SYNC_ENABLED) return '<span class="sync-dot" title="Nur auf diesem Gerät">📱</span>';
-    if (!sync.session) return '<span class="sync-dot" title="Nicht angemeldet">☁️✕</span>';
-    const m = { ok: '☁️✓', busy: '☁️…', offline: '☁️⚠︎' }[sync.status] || '☁️';
+    if (!SYNC_ENABLED) return `<span class="sync-dot" title="Nur auf diesem Gerät">${ico('ui', 'device', 18) || '📱'}</span>`;
+    if (!sync.session) return `<span class="sync-dot" title="Nicht angemeldet">${ico('ui', 'cloud-off', 18) || '☁️✕'}</span>`;
+    const m = ico('ui', { ok: 'cloud-ok', busy: 'cloud-busy', offline: 'cloud-warn' }[sync.status] || 'cloud', 18) || ({ ok: '☁️✓', busy: '☁️…', offline: '☁️⚠︎' }[sync.status] || '☁️');
     return `<span class="sync-dot" title="Synchronisation">${m}</span>`;
   }
 
@@ -409,14 +417,14 @@
     const name = state.settings.name || 'Abenteurerin';
     $('#hero').innerHTML = `
       <div class="hero">
-        <div class="avatar">${esc(state.settings.avatar || '🧙‍♀️')}</div>
+        <div class="avatar">${avatarIcon(state.settings.avatar || '🧙‍♀️', 46)}</div>
         <div class="info">
           <div class="row1"><span class="name">${esc(name)}</span><span class="lvl">Level ${li.level} · ${esc(titleFor(li.level))}</span></div>
           <div class="xpbar"><div style="width:${Math.round(li.pct * 100)}%"></div></div>
           <div class="row2">
-            <span>⭐ ${li.into}/${li.need} XP</span>
-            <span>🪙 ${coins}</span>
-            <span>🔥 ${st.cur} ${st.cur === 1 ? 'Tag' : 'Tage'}</span>
+            <span>${ico('ui', 'xp', 15) || '⭐'} ${li.into}/${li.need} XP</span>
+            <span>${ico('ui', 'coin', 15) || '🪙'} ${coins}</span>
+            <span>${ico('ui', 'streak', 15) || '🔥'} ${st.cur} ${st.cur === 1 ? 'Tag' : 'Tage'}</span>
             ${syncBadge()}
           </div>
         </div>
@@ -446,8 +454,8 @@
           <div class="q-title">${esc(q.title)}</div>
           ${q.notes && !opts.manage ? `<div class="q-notes">${esc(q.notes)}</div>` : ''}
           <div class="q-meta">
-            <span class="badge">${s.icon} ${s.label}</span>
-            <span class="badge">${d.icon} ${d.label}</span>
+            <span class="badge">${srcIcon(q.source)} ${s.label}</span>
+            <span class="badge">${diffIcon(DIFF[q.difficulty] ? q.difficulty : 'easy')} ${d.label}</span>
             <span class="xp">+${d.xp} XP</span>
             ${extra}
           </div>
@@ -507,16 +515,16 @@
     }
 
     if (rest) {
-      html += `<div class="card center" style="margin-top:18px">🌙 <b>Heute ist Ruhetag.</b><br><span class="muted small">Ausruhen ist auch Fortschritt – deine Serie bleibt erhalten.</span><br><button class="linkbtn small" data-action="rest" style="margin-top:6px">Ruhetag aufheben</button></div>`;
+      html += `<div class="card center" style="margin-top:18px">${ico('ui', 'rest', 20) || '🌙'} <b>Heute ist Ruhetag.</b><br><span class="muted small">Ausruhen ist auch Fortschritt – deine Serie bleibt erhalten.</span><br><button class="linkbtn small" data-action="rest" style="margin-top:6px">Ruhetag aufheben</button></div>`;
     } else if (!todayComps.length) {
-      html += `<div class="card center" style="margin-top:18px"><span class="muted small">Heute geht nicht viel? Das ist okay.</span><br><button class="btn secondary small" data-action="rest" style="margin-top:8px">🌙 Ruhetag nehmen</button></div>`;
+      html += `<div class="card center" style="margin-top:18px"><span class="muted small">Heute geht nicht viel? Das ist okay.</span><br><button class="btn secondary small" data-action="rest" style="margin-top:8px">${ico('ui', 'rest', 18) || '🌙'} Ruhetag nehmen</button></div>`;
     }
     return html;
   }
 
   function viewQuests() {
     const all = alive('quests').filter(q => questFilter === 'all' || q.source === questFilter);
-    const chips = [['all', 'Alle'], ...Object.entries(SOURCES).map(([k, v]) => [k, `${v.icon} ${v.label}`])]
+    const chips = [['all', 'Alle'], ...Object.entries(SOURCES).map(([k, v]) => [k, `${srcIcon(k)} ${v.label}`])]
       .map(([k, l]) => `<button class="chipbtn ${questFilter === k ? 'active' : ''}" data-action="filter" data-f="${k}">${l}</button>`).join('');
     let html = `<h2 class="section" style="margin-top:18px">Alle Quests</h2><div class="chips scroll">${chips}</div>`;
     if (!all.length) return html + `<div class="card empty" style="margin-top:10px"><span class="big">🧭</span>Hier ist noch nichts.<br>Mit <b>+</b> legst du eine Quest an.</div>`;
@@ -540,7 +548,7 @@
     const { coins } = totals();
     const rewards = alive('rewards').sort((a, b) => a.cost - b.cost);
     let html = `<h2 class="section" style="margin-top:18px">Belohnungen</h2>
-      <div class="card row"><span style="font-size:34px">🪙</span><div class="grow"><b class="coins" style="font-size:24px">${coins}</b><div class="muted small">Münzen – verdient mit Quests und Erfolgen</div></div></div>`;
+      <div class="card row"><span style="font-size:34px;color:var(--gold)">${ico('ui', 'coin', 34) || '🪙'}</span><div class="grow"><b class="coins" style="font-size:24px">${coins}</b><div class="muted small">Münzen – verdient mit Quests und Erfolgen</div></div></div>`;
     if (!rewards.length) {
       html += `<div class="card empty"><span class="big">🎁</span>Lege dir eigene Belohnungen an,<br>die du dir mit Münzen gönnen kannst.<br><span class="small">z. B. „Lieblingskuchen“, „Kinoabend“, „Schaumbad“</span><br><br><button class="btn small" data-action="new-reward">Belohnung anlegen</button></div>`;
     } else {
@@ -548,7 +556,7 @@
         const can = coins >= r.cost;
         return `<div class="card row">
           <span style="font-size:28px">${esc(r.emoji || '🎁')}</span>
-          <div class="grow" data-action="edit-reward" data-id="${r.id}" style="cursor:pointer"><b>${esc(r.title)}</b><div class="coins small">${r.cost} 🪙</div></div>
+          <div class="grow" data-action="edit-reward" data-id="${r.id}" style="cursor:pointer"><b>${esc(r.title)}</b><div class="coins small">${r.cost} ${ico('ui', 'coin', 14) || '🪙'}</div></div>
           <button class="btn small ${can ? '' : 'secondary'}" data-action="buy" data-id="${r.id}">${can ? 'Einlösen' : `noch ${r.cost - coins}`}</button>
         </div>`;
       }).join('');
@@ -573,13 +581,13 @@
     if (collectionView === 'ach') {
       html += `<div class="grid">` + ACHIEVEMENTS.map(a => {
         const u = state.achievements[a.id] && !state.achievements[a.id].deleted;
-        return `<div class="tile ${u ? '' : 'locked'}" data-action="show-ach" data-id="${a.id}"><span class="em">${u ? a.e : '🔒'}</span><span class="nm">${esc(a.n)}</span></div>`;
+        return `<div class="tile ${u ? '' : 'locked'}" data-action="show-ach" data-id="${a.id}"><span class="em">${u ? achIcon(a, 44) : '🔒'}</span><span class="nm">${esc(a.n)}</span></div>`;
       }).join('') + `</div>`;
     } else {
       html += `<div class="grid">` + ITEMS.map(i => {
         const n = counts[i.id] || 0;
         return n
-          ? `<div class="tile ${i.r}" data-action="show-item" data-id="${i.id}">${n > 1 ? `<span class="count">×${n}</span>` : ''}<span class="em">${i.e}</span><span class="nm">${esc(i.n)}</span></div>`
+          ? `<div class="tile ${i.r}" data-action="show-item" data-id="${i.id}">${n > 1 ? `<span class="count">×${n}</span>` : ''}<span class="em">${itemIcon(i, 44)}</span><span class="nm">${esc(i.n)}</span></div>`
           : `<div class="tile locked"><span class="em">❔</span><span class="nm muted">???</span></div>`;
       }).join('') + `</div><p class="muted small center">Gegenstände findest du zufällig beim Erledigen von Quests – je schwieriger, desto eher. Bei jedem Level-Aufstieg gibt es einen garantiert.</p>`;
     }
@@ -593,7 +601,7 @@
       <div class="card">
         <label class="field"><span class="lbl">Name</span><input type="text" id="p-name" value="${esc(state.settings.name)}" placeholder="Wie möchtest du heißen?" maxlength="40"></label>
         <span class="lbl">Avatar</span>
-        <div class="chips">${AVATARS.map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${a}</button>`).join('')}</div>
+        <div class="chips">${AVATARS.map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${avatarIcon(a, 34)}</button>`).join('')}</div>
       </div>
       <h2 class="section">Statistik</h2>
       <div class="stats">
@@ -632,7 +640,7 @@
     const recent = alive('completions').sort((a, b) => b.ts - a.ts).slice(0, 20);
     if (recent.length) {
       html += `<h2 class="section">Verlauf</h2><div class="card">` + recent.map(c =>
-        `<div class="list-item"><span>${(SOURCES[c.source] || SOURCES.self).icon}</span><span class="grow">${esc(c.title)}</span><span class="xp small">+${c.xp}</span><span class="muted small">${fmtTs(c.ts)}</span></div>`).join('') + `</div>`;
+        `<div class="list-item"><span>${srcIcon(c.source)}</span><span class="grow">${esc(c.title)}</span><span class="xp small">+${c.xp}</span><span class="muted small">${fmtTs(c.ts)}</span></div>`).join('') + `</div>`;
     }
 
     html += `<h2 class="section">Sicherung</h2><div class="card">
@@ -688,9 +696,9 @@
         <label class="field"><span class="lbl">Notiz (optional)</span>
           <textarea name="notes" maxlength="1000" placeholder="Details, Hinweise der Therapeutin …">${esc(q.notes)}</textarea></label>
         <div class="field"><span class="lbl">Woher kommt die Quest?</span>
-          <div class="chips">${radio('source', Object.entries(SOURCES).map(([k, v]) => [k, `${v.icon} ${v.label}`]), q.source)}</div></div>
+          <div class="chips">${radio('source', Object.entries(SOURCES).map(([k, v]) => [k, `${srcIcon(k)} ${v.label}`]), q.source)}</div></div>
         <div class="field" style="margin-top:14px"><span class="lbl">Wie anstrengend fühlt es sich an?</span>
-          <div class="chips">${radio('difficulty', DIFF_ORDER.map(k => [k, `${DIFF[k].icon} ${DIFF[k].label} · ${DIFF[k].xp}`]), q.difficulty)}</div>
+          <div class="chips">${radio('difficulty', DIFF_ORDER.map(k => [k, `${diffIcon(k)} ${DIFF[k].label} · ${DIFF[k].xp}`]), q.difficulty)}</div>
           <div class="hint">Es zählt, wie schwer es sich für dich anfühlt – nicht, wie es von außen aussieht.</div></div>
         <div class="field" style="margin-top:14px"><span class="lbl">Wie oft?</span>
           <div class="chips">${radio('type', Object.entries(TYPES), q.type)}</div></div>
@@ -790,15 +798,15 @@
       confetti();
       html = `<div class="celebrate"><span class="big">🎉</span><h3>Level ${ev.level}!</h3>
         <p>Du bist jetzt <b>${esc(titleFor(ev.level))}</b>.</p>
-        ${ev.item ? `<p style="margin-top:14px">Als Geschenk bekommst du:</p><div style="font-size:44px">${ev.item.e}</div><b>${esc(ev.item.n)}</b><div class="rarity r-${ev.item.r}">${RARITY[ev.item.r].label}</div>` : ''}</div>`;
+        ${ev.item ? `<p style="margin-top:14px">Als Geschenk bekommst du:</p><div style="font-size:44px">${itemIcon(ev.item, 64)}</div><b>${esc(ev.item.n)}</b><div class="rarity r-${ev.item.r}">${RARITY[ev.item.r].label}</div>` : ''}</div>`;
     } else if (ev.kind === 'item') {
-      html = `<div class="celebrate"><p>Du hast etwas gefunden!</p><span class="big">${ev.item.e}</span>
+      html = `<div class="celebrate"><p>Du hast etwas gefunden!</p><span class="big">${itemIcon(ev.item, 96)}</span>
         <h3>${esc(ev.item.n)}</h3><div class="rarity r-${ev.item.r}">${RARITY[ev.item.r].label}</div>
         <p style="margin-top:8px">${esc(ev.item.d)}</p></div>`;
       if (ev.item.r === 'legendary' || ev.item.r === 'epic') confetti();
     } else if (ev.kind === 'ach') {
-      html = `<div class="celebrate"><p>Erfolg freigeschaltet!</p><span class="big">${ev.ach.e}</span>
-        <h3>${esc(ev.ach.n)}</h3><p>${esc(ev.ach.d)}</p><p class="coins">+${ACH_BONUS} 🪙</p></div>`;
+      html = `<div class="celebrate"><p>Erfolg freigeschaltet!</p><span class="big">${achIcon(ev.ach, 80)}</span>
+        <h3>${esc(ev.ach.n)}</h3><p>${esc(ev.ach.d)}</p><p class="coins">+${ACH_BONUS} ${ico('ui', 'coin', 16) || '🪙'}</p></div>`;
     } else if (ev.kind === 'reward') {
       confetti();
       html = `<div class="celebrate"><span class="big">${esc(ev.reward.emoji || '🎁')}</span>
@@ -878,13 +886,13 @@
       case 'show-ach': {
         const a = ACHIEVEMENTS.find(x => x.id === id);
         const rec = state.achievements[id];
-        if (rec && !rec.deleted) infoModal(a.e, a.n, a.d, `<p class="muted small">freigeschaltet am ${fmtTs(rec.ts)}</p>`);
+        if (rec && !rec.deleted) infoModal(achIcon(a, 80), a.n, a.d, `<p class="muted small">freigeschaltet am ${fmtTs(rec.ts)}</p>`);
         else infoModal('🔒', a.n, a.d, '<p class="muted small">noch nicht freigeschaltet</p>');
         break;
       }
       case 'show-item': {
         const i = ITEM_BY_ID[id];
-        infoModal(i.e, i.n, i.d, `<div class="rarity r-${i.r}">${RARITY[i.r].label}</div>`);
+        infoModal(itemIcon(i, 96), i.n, i.d, `<div class="rarity r-${i.r}">${RARITY[i.r].label}</div>`);
         break;
       }
       case 'export': exportData(); break;

@@ -320,3 +320,21 @@ input:focus, textarea:focus { border-color: var(--glow); box-shadow: 0 0 0 3px r
 .tile.epic { box-shadow: 0 0 16px rgba(178, 107, 255, .5); }
 .tile.legendary { box-shadow: 0 0 20px rgba(255, 179, 71, .55); }
 .tile.locked { box-shadow: none; }
+
+/* SVG-Icons (icons.js) */
+.qbi { display: inline-block; vertical-align: middle; overflow: visible; flex: none; }
+.tile .em { display: flex; justify-content: center; align-items: center; height: 48px; font-size: 32px; }
+#tabs button span { display: grid; place-items: center; filter: none; opacity: .75; }
+#tabs button.active span { opacity: 1; }
+.celebrate .big { display: flex; justify-content: center; }
+.hero .row2 span { display: inline-flex; align-items: center; gap: 4px; }
+.hero .row2 span:nth-child(1) .qbi, .hero .row2 span:nth-child(2) .qbi { color: #ffd66b; }
+.hero .row2 span:nth-child(3) .qbi { color: #ff8ad8; }
+.coins .qbi { color: var(--gold); }
+.badge .qbi, .chip span .qbi, .chipbtn .qbi, .list-item .qbi { width: 16px; height: 16px; margin-top: -2px; }
+.badge .qbi, .chip span .qbi, .chipbtn .qbi { color: var(--src-self); }
+.hero .avatar .qbi { width: 46px; height: 46px; }
+.avatar-pick { display: inline-flex; align-items: center; justify-content: center; }
+.sync-dot .qbi { opacity: .95; }
+.btn .qbi { margin-right: 4px; margin-top: -2px; }
+.chipbtn.avatar-pick .qbi { width: 36px; height: 36px; margin: 0; color: inherit; }

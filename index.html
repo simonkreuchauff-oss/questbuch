@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Questbuch</title>
-  <meta name="theme-color" content="#6c4dc4">
+  <meta name="theme-color" content="#0e1030">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Questbuch">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icons/favicon.png">
@@ -23,17 +23,24 @@
   <button id="fab" aria-label="Neu anlegen">+</button>
 
   <nav id="tabs">
-    <button data-tab="today"><span>🗓️</span>Heute</button>
-    <button data-tab="quests"><span>📜</span>Quests</button>
-    <button data-tab="rewards"><span>🎁</span>Belohnung</button>
-    <button data-tab="collection"><span>🏆</span>Sammlung</button>
-    <button data-tab="profile"><span>👤</span>Profil</button>
+    <button data-tab="today"><span data-ico="today">🗓️</span>Heute</button>
+    <button data-tab="quests"><span data-ico="quests">📜</span>Quests</button>
+    <button data-tab="rewards"><span data-ico="rewards">🎁</span>Belohnung</button>
+    <button data-tab="collection"><span data-ico="collection">🏆</span>Sammlung</button>
+    <button data-tab="profile"><span data-ico="profile">👤</span>Profil</button>
   </nav>
 
   <div id="modal-root"></div>
   <div id="toast-root"></div>
 
   <script src="config.js"></script>
+  <script src="icons.js"></script>
+  <script>
+    // Tab-Leiste: Emojis durch SVG-Icons ersetzen (ohne icons.js bleiben die Emojis)
+    if (window.qbIcon) document.querySelectorAll('#tabs [data-ico]').forEach(function (el) {
+      el.innerHTML = window.qbIcon('ui', el.dataset.ico, 24) || el.innerHTML;
+    });
+  </script>
   <script src="app.js"></script>
 </body>
 </html>
