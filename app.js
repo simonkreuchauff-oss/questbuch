@@ -167,7 +167,7 @@
   //  updatedAt und werden beim Löschen nur markiert (deleted), damit
   //  die Synchronisation zwischen Geräten sauber zusammenführen kann.
   // -------------------------------------------------------------------
-  const COLLECTIONS = ['quests', 'completions', 'rewards', 'purchases', 'restDays', 'achievements', 'drops', 'levelRewards'];
+  const COLLECTIONS = ['quests', 'completions', 'rewards', 'purchases', 'restDays', 'achievements', 'drops', 'levelRewards', 'meals', 'meds', 'lists', 'battles'];
 
   function emptyState() {
     const s = { settings: { name: '', avatar: '🧙‍♀️', updatedAt: 0 } };
@@ -214,14 +214,330 @@
   function commit() { saveLocal(); render(); scheduleSync(); }
 
   // -------------------------------------------------------------------
+  //  Tagesplan, Mahlzeiten, Medikamenten-Bonus
+  //  Nichts davon bestraft: Unerledigtes wird nicht gezählt oder angemahnt.
+  // -------------------------------------------------------------------
+  const LIST_KINDS = { need: 'Need-to-do', should: 'Should-do', want: 'Wanna-do' };
+  const LIST_HINTS = { need: 'Muss heute sein', should: 'Wäre gut', want: 'Hätte ich gern' };
+  const LIST_MAX = 3; // pro Liste und Tag
+  const MEAL_SLOTS = [
+    { id: 'breakfast', label: 'Frühstück' },
+    { id: 'lunch', label: 'Mittag' },
+    { id: 'dinner', label: 'Abend' }
+  ];
+  const MEAL_PRAISE = ['Lass es dir schmecken.', 'Gut für dich gesorgt.', 'Dein Körper sagt danke.'];
+  const MED_FACTOR = 1.2; // XP-Bonus nach der Einnahme
+  const MED_HOURS = 24;
+  let planOpen = false;
+
+  const fmtMult = (m) => String(m).replace('.', ',');
+  const fmtClock = (ts) => new Date(ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  const medsOn = () => !!state.settings.medEnabled;
+  const mealsOn = () => state.settings.mealsEnabled !== false;
+
+  // Faktor, der für eine Erledigung zum Zeitpunkt ts gilt
+  function medMult(ts) {
+    if (!medsOn()) return 1;
+    return alive('meds').some(m => m.ts <= ts && ts < m.ts + MED_HOURS * 3600000) ? MED_FACTOR : 1;
+  }
+  // aktueller Bonus (oder null)
+  function medBoost() {
+    if (!medsOn()) return null;
+    const t = now();
+    const act = alive('meds').filter(m => m.ts <= t && t < m.ts + MED_HOURS * 3600000).sort((a, b) => b.ts - a.ts)[0];
+    if (!act) return null;
+    const until = act.ts + MED_HOURS * 3600000;
+    return { factor: MED_FACTOR, since: act.ts, until, id: act.id, hours: Math.max(1, Math.ceil((until - t) / 3600000)) };
+  }
+  function xpBadge(xp) {
+    const b = medBoost();
+    return b ? `<span class="xp boosted">+${Math.round(xp * b.factor)} XP <em>×${fmtMult(b.factor)}</em></span>` : `<span class="xp">+${xp} XP</span>`;
+  }
+
+  function toggleMeal(slot) {
+    const id = today() + '-' + slot;
+    const m = state.meals[id];
+    if (m && !m.deleted) { remove('meals', id); commit(); return; }
+    put('meals', { id, date: today(), slot, ts: now() });
+    commit();
+    toast('Mahlzeit gehabt ✓', pick(MEAL_PRAISE));
+  }
+
+  const listItems = (kind) => alive('lists')
+    .filter(x => x.date === today() && x.kind === kind)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  function addListItem(kind, text) {
+    text = String(text || '').trim();
+    if (!text || !LIST_KINDS[kind] || listItems(kind).length >= LIST_MAX) return;
+    put('lists', { id: uid(), date: today(), kind, text: text.slice(0, 80), done: false, createdAt: now() });
+    commit();
+  }
+
+  function mealCard() {
+    if (!mealsOn()) return '';
+    const done = MEAL_SLOTS.map(s => { const m = state.meals[today() + '-' + s.id]; return !!(m && !m.deleted); });
+    const pay = !!state.settings.mealPayEnabled;
+    const hg = hunger();
+    return `<div class="card daycard"><div class="dc-head">Mahlzeiten <small>${done.filter(Boolean).length}/3</small></div>
+      <div class="meals">${MEAL_SLOTS.map((s, i) => `<div class="mealcol"><button class="meal ${done[i] ? 'on' : ''}" data-action="meal" data-slot="${s.id}" aria-pressed="${done[i]}"><span class="dot">${done[i] ? '✓' : ''}</span>${s.label}</button>${pay && !done[i] ? `<button class="linkbtn tiny" data-action="meal-pay" data-slot="${s.id}">mit ${MEAL_PAY_COST} ${ico('ui', 'coin', 12) || '🪙'}</button>` : ''}</div>`).join('')}</div>
+      <div class="hint">Jede Mahlzeit gibt dir und deinem Begleiter +${Math.round(MEAL_HP_PCT * 100)} % Lebenspunkte im Kampf.${hg ? ' Gerade: ' + hg.label + '.' : ''}</div></div>`;
+  }
+  function medCard() {
+    if (!medsOn()) return '';
+    const b = medBoost();
+    const pill = ico('ui', 'pill', 16);
+    if (b) {
+      return `<div class="card daycard"><div class="row"><div class="grow small"><b>${pill} Genommen um ${fmtClock(b.since)}</b><br><span class="muted">XP-Bonus ×${fmtMult(b.factor)} · noch ${b.hours} h</span></div>
+        <button class="linkbtn small" data-action="med-undo" data-id="${b.id}">Rückgängig</button></div></div>`;
+    }
+    return `<div class="card daycard"><div class="row"><div class="grow small"><b>${pill} Medis</b><br><span class="muted">Nach dem Eintragen gibt es 24 h lang ×${fmtMult(MED_FACTOR)} XP.</span></div>
+      <button class="btn small" data-action="med-open">Genommen</button></div></div>`;
+  }
+  function listCard() {
+    const kinds = Object.keys(LIST_KINDS);
+    const total = kinds.reduce((n, k) => n + listItems(k).length, 0);
+    if (!total && !planOpen) {
+      return `<div class="card banner small">Magst du deinen Tag kurz planen? <button class="linkbtn" data-action="plan-open">Tagesliste anlegen</button></div>`;
+    }
+    const doneN = kinds.reduce((n, k) => n + listItems(k).filter(x => x.done).length, 0);
+    return `<h2 class="section">Mein Tag <small>${doneN}/${total}</small></h2>` + kinds.map(k => {
+      const items = listItems(k);
+      return `<div class="card listblock k-${k}"><div class="lb-head"><b>${LIST_KINDS[k]}</b><span class="muted small">${LIST_HINTS[k]} · ${items.length}/${LIST_MAX}</span></div>
+        ${items.map(x => `<div class="li ${x.done ? 'done' : ''}"><button class="check sm" data-action="list-toggle" data-id="${x.id}" aria-label="${x.done ? 'Wieder offen' : 'Erledigt'}">✓</button><span class="grow">${esc(x.text)}</span><button class="linkbtn x" data-action="list-del" data-id="${x.id}" aria-label="Entfernen">×</button></div>`).join('')}
+        ${items.length < LIST_MAX ? `<form class="list-add" data-kind="${k}"><input type="text" name="t" maxlength="80" placeholder="Hinzufügen …" autocomplete="off"><button class="btn small" type="submit" aria-label="Hinzufügen">+</button></form>` : ''}</div>`;
+    }).join('');
+  }
+  const dayCards = () => mealCard() + medCard() + listCard();
+
+  // -------------------------------------------------------------------
+  //  Arena: Charakter, Klasse, Werte und Kämpfe (Logik in arena.js)
+  //  Verlieren kostet nichts. Hunger ist nur eine Anzeige.
+  // -------------------------------------------------------------------
+  const AR = window.QB_ARENA;
+  const FIGHT_COOLDOWN = 5 * 60 * 1000; // 5 Minuten Pause zwischen Kämpfen
+  const MEAL_HP_PCT = 0.10;             // je Mahlzeit +10 % Lebenspunkte (max. 3 Mahlzeiten)
+  const MEAL_PAY_COST = 25;             // Münzen, um eine Mahlzeit auszugleichen
+  const PETS = ['fox', 'owl', 'dragon', 'unicorn'];
+  let fightTimer = null;
+
+  const safeImg = (s) => (typeof s === 'string' && s.length < 200000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(s)) ? s : '';
+  const heroAvatar = () => {
+    const img = safeImg(state.settings.charImg);
+    return img ? `<img class="avatar-img" alt="" src="${img}">` : avatarIcon(state.settings.avatar || '🧙‍♀️', 46);
+  };
+  const charOf = () => (AR && state.settings.char && AR.CLASSES[state.settings.char.cls]) ? state.settings.char : null;
+  const playerLevel = () => levelInfo(totals().xp).level;
+  const mealsFedToday = () => !mealsOn() ? 0 : MEAL_SLOTS.filter(s => { const m = state.meals[today() + '-' + s.id]; return m && !m.deleted; }).length;
+  const pointsLeft = (c, lvl) => Math.max(0, (lvl - 1) * AR.POINTS_PER_LEVEL - Object.values(c.alloc || {}).reduce((a, b) => a + b, 0));
+  function playerStats() {
+    const c = charOf();
+    return c ? AR.derive(c.cls, c.alloc, playerLevel(), mealsFedToday() * MEAL_HP_PCT) : null;
+  }
+  function hunger() {
+    if (!mealsOn()) return null;
+    const hr = new Date().getHours();
+    if (hr >= 22 || hr < 6) return { id: 'rest', label: 'ruht sich aus' };
+    const last = alive('meals').reduce((m, x) => Math.max(m, x.ts || 0), 0);
+    const h = last ? (now() - last) / 3600000 : Infinity;
+    return h < 3 ? { id: 'full', label: 'satt' } : h < 5 ? { id: 'ok', label: 'zufrieden' } : { id: 'hungry', label: 'hungrig' };
+  }
+  const ownedPets = () => PETS.filter(id => id === 'fox' || alive('drops').some(d => d.itemId === id));
+  const currentPet = () => ownedPets().includes(state.settings.pet) ? state.settings.pet : 'fox';
+  const lastBattle = () => alive('battles').reduce((m, b) => Math.max(m, b.ts || 0), 0);
+  const cooldownLeft = () => Math.max(0, lastBattle() + FIGHT_COOLDOWN - now());
+  const fmtCd = (ms) => { const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + pad(s % 60); };
+  const setSettings = (patch) => { state.settings = { ...state.settings, ...patch, updatedAt: now() }; commit(); };
+
+  function payMeal(slot) {
+    const id = today() + '-' + slot;
+    const m = state.meals[id];
+    if (m && !m.deleted) return;
+    if (totals().coins < MEAL_PAY_COST) { toast('Noch nicht genug Münzen', `Dafür braucht es ${MEAL_PAY_COST} 🪙`); return; }
+    put('meals', { id, date: today(), slot, ts: now(), paid: true, cost: MEAL_PAY_COST });
+    commit();
+    toast('Ausgeglichen ✓', `Der Bonus gilt trotzdem. −${MEAL_PAY_COST} 🪙`);
+  }
+
+  function viewArena() {
+    if (!AR) return '<div class="card empty">Die Arena konnte nicht geladen werden.</div>';
+    const c = charOf();
+    if (!c) {
+      return `<div class="greeting"><h1>Arena</h1><p>Wähle deine Klasse. Du kannst sie später jederzeit wechseln.</p></div>` +
+        Object.entries(AR.CLASSES).map(([id, k]) => `<div class="card"><div class="row"><span class="cls-ico">${ico('ui', 'c-' + id, 32)}</span><div class="grow"><b>${k.name}</b><div class="muted small">${k.desc}</div><div class="muted small">${k.res.name} · ${k.ability.name}</div></div><button class="btn small" data-action="cls" data-cls="${id}">Wählen</button></div></div>`).join('');
+    }
+    const lvl = playerLevel(), ps = playerStats(), left = pointsLeft(c, lvl), k = AR.CLASSES[c.cls];
+    const fed = mealsFedToday(), hg = hunger(), cd = cooldownLeft();
+    const img = safeImg(state.settings.charImg);
+    const pets = ownedPets(), pet = currentPet(), petName = ITEM_BY_ID[pet] ? ITEM_BY_ID[pet].n : 'Begleiter';
+    return `<div class="greeting"><h1>Arena</h1></div>
+      <div class="card charcard">
+        <div class="char-top">
+          <div class="portrait cls-${c.cls}">${img ? `<img src="${img}" alt="">` : avatarIcon(state.settings.avatar || '🧙‍♀️', 72)}</div>
+          <div class="grow">
+            <div class="char-name">${esc(state.settings.name || 'Abenteurerin')}</div>
+            <div class="muted small">${ico('ui', 'c-' + c.cls, 16)} ${k.name} · Level ${lvl}</div>
+            <div class="small"><b>${ps.maxHp}</b> Lebenspunkte${fed ? ` <em class="buff">+${Math.round(fed * MEAL_HP_PCT * 100)} % Mahlzeiten</em>` : ''}</div>
+            ${hg ? `<div class="small muted">Du: ${hg.label}</div>` : ''}
+          </div>
+        </div>
+        <div class="pets">${pets.map(id => `<button class="pet ${id === pet ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(ITEM_BY_ID[id].n)}">${ico('item', id, 40)}</button>`).join('')}
+          <div class="small muted grow">${esc(petName)}${hg ? ': ' + hg.label : ''}</div></div>
+        <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">
+          <label class="btn secondary small">Bild wählen<input type="file" accept="image/*" id="char-img" hidden></label>
+          ${img ? '<button class="btn secondary small" data-action="img-del">Bild entfernen</button>' : ''}
+          <button class="btn secondary small" data-action="cls-reset">Klasse wechseln</button>
+        </div>
+      </div>
+      <h2 class="section">Werte <small>${left} ${left === 1 ? 'Punkt' : 'Punkte'} frei</small></h2>
+      <div class="card">
+        ${AR.STATS.map(st => `<div class="statrow"><div class="grow"><b>${st.label}</b><div class="muted small">${st.hint}</div></div><b class="sv">${ps.stats[st.id]}</b><button class="btn small" data-action="stat-up" data-stat="${st.id}" ${left ? '' : 'disabled'} aria-label="${st.label} erhöhen">+</button></div>`).join('')}
+        <div class="muted small" style="margin-top:8px">Kritischer Treffer ab Würfelwurf ${ps.critMin} (W20) · Rüstung ${ps.ac} · ${ps.res.name}: ${ps.ability.name} kostet ${ps.ability.cost}</div>
+        <div class="hint">Pro Level gibt es ${AR.POINTS_PER_LEVEL} Punkte. Du kannst sie jederzeit neu verteilen.</div>
+        <button class="linkbtn small" data-action="stat-reset">Punkte zurücksetzen</button>
+      </div>
+      <h2 class="section">Gegner</h2>
+      ${Object.values(AR.MONSTERS).map(m => `<div class="card"><div class="row">
+        <div class="mon-ico">${window.qbMon ? window.qbMon(m.id, 56) : ''}</div>
+        <div class="grow"><b>${m.name}</b> <small class="muted">Empfohlen ab Level ${m.level}</small>
+          <div class="muted small">${m.desc}</div><div class="muted small">${m.hp} HP · Rüstung ${m.ac} · ${m.dmg[0]}–${m.dmg[1]} Schaden</div></div>
+        <button class="btn small" data-action="fight" data-mon="${m.id}" ${cd ? `disabled data-cd="1"` : ''}>${cd ? fmtCd(cd) : 'Kämpfen'}</button></div></div>`).join('')}
+      <p class="hint center">Du kannst so oft kämpfen, wie du magst, mit 5 Minuten Pause dazwischen. Verlieren kostet nichts.</p>`;
+  }
+
+  function startFight(monId) {
+    const c = charOf(), mon = AR && AR.MONSTERS[monId];
+    if (!c || !mon || cooldownLeft() > 0) return;
+    const ps = playerStats();
+    const seed = Math.floor(Math.random() * 2147483647);
+    const r = AR.simulate(ps, mon, seed);
+    const coins = r.win ? mon.coins : 0;
+    put('battles', { id: uid(), ts: now(), mon: monId, win: r.win, coins, seed });
+    commit();
+    fightModal(ps, mon, r, coins);
+  }
+
+  function fightLine(e, ps, mon) {
+    const who = e.who === 'p' ? 'Du' : mon.name;
+    if (e.fumble) return e.who === 'p' ? 'Du würfelst eine 1 – Patzer, das passiert.' : `${mon.name} würfelt eine 1 und stolpert.`;
+    if (!e.hit) return e.who === 'p' ? `Du würfelst ${e.roll} – daneben.` : `${mon.name} würfelt ${e.roll} – verfehlt dich.`;
+    if (e.who === 'p') return `${e.ability ? e.ability + '! ' : ''}Du würfelst ${e.roll} – ${e.crit ? 'KRITISCHER TREFFER! ' : 'Treffer. '}${e.dmg} Schaden.`;
+    return `${who} würfelt ${e.roll} – ${e.crit ? 'kritisch! ' : ''}${e.dmg} Schaden an dir.`;
+  }
+
+  function fightModal(ps, mon, r, coins) {
+    const img = safeImg(state.settings.charImg);
+    openModal(`<div class="fight">
+        <div class="fcol"><div class="portrait small cls-${ps.cls}">${img ? `<img src="${img}" alt="">` : ico('ui', 'c-' + ps.cls, 36)}</div><b>${esc(state.settings.name || 'Du')}</b>
+          <div class="hpbar"><div id="f-php" style="width:100%"></div></div><small id="f-phpt">${ps.maxHp} / ${ps.maxHp}</small></div>
+        <div class="vs">gegen</div>
+        <div class="fcol"><div class="mon-ico big">${window.qbMon ? window.qbMon(mon.id, 72) : ''}</div><b>${mon.name}</b>
+          <div class="hpbar m"><div id="f-mhp" style="width:100%"></div></div><small id="f-mhpt">${mon.hp} / ${mon.hp}</small></div>
+      </div>
+      <div class="flog" id="f-log" aria-live="polite"></div>
+      <div class="actions"><button class="btn secondary" id="f-skip">Überspringen</button><button class="btn" id="f-done" hidden>Weiter</button></div>`, (el) => {
+      const log = el.querySelector('#f-log');
+      let i = 0;
+      const apply = (e) => {
+        el.querySelector('#f-php').style.width = Math.round(e.php / ps.maxHp * 100) + '%';
+        el.querySelector('#f-mhp').style.width = Math.round(e.mhp / mon.hp * 100) + '%';
+        el.querySelector('#f-phpt').textContent = e.php + ' / ' + ps.maxHp;
+        el.querySelector('#f-mhpt').textContent = e.mhp + ' / ' + mon.hp;
+        const ln = document.createElement('div');
+        ln.className = 'ln ' + e.who + (e.crit ? ' crit' : '');
+        ln.innerHTML = `<span class="die">${e.roll}</span><span>${esc(fightLine(e, ps, mon))}</span>`;
+        log.appendChild(ln);
+        log.scrollTop = log.scrollHeight;
+      };
+      const finish = () => {
+        clearInterval(fightTimer);
+        const end = document.createElement('div');
+        end.className = 'ln end';
+        end.textContent = r.win ? `Sieg! ${mon.name} gibt auf.${coins ? ' +' + coins + ' Münzen' : ''}`
+          : r.timeout ? 'Der Kampf ist zu lang geworden, beide ziehen sich zurück. Nichts geht verloren.'
+          : 'Diesmal hat es nicht gereicht. Dein Charakter ruht sich aus, nichts geht verloren.';
+        log.appendChild(end);
+        log.scrollTop = log.scrollHeight;
+        el.querySelector('#f-skip').hidden = true;
+        el.querySelector('#f-done').hidden = false;
+      };
+      el.querySelector('#f-done').onclick = () => { clearInterval(fightTimer); closeModal(); };
+      el.querySelector('#f-skip').onclick = () => { while (i < r.events.length) apply(r.events[i++]); finish(); };
+      clearInterval(fightTimer);
+      fightTimer = setInterval(() => {
+        if (!document.body.contains(log)) { clearInterval(fightTimer); return; }
+        if (i >= r.events.length) { finish(); return; }
+        apply(r.events[i++]);
+      }, 800);
+    });
+  }
+
+  function processCharImage(file) {
+    if (!file || !/^image\//.test(file.type)) return;
+    const fr = new FileReader();
+    fr.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        const S = 192, cv = document.createElement('canvas');
+        cv.width = cv.height = S;
+        const side = Math.min(im.width, im.height);
+        cv.getContext('2d').drawImage(im, (im.width - side) / 2, (im.height - side) / 2, side, side, 0, 0, S, S);
+        setSettings({ charImg: cv.toDataURL('image/jpeg', 0.82) });
+        toast('Bild gespeichert ✓');
+      };
+      im.onerror = () => toast('Das Bild konnte nicht gelesen werden');
+      im.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  }
+
+  // Pausen-Anzeige aktuell halten
+  setInterval(() => {
+    const els = document.querySelectorAll('[data-cd]');
+    if (!els.length) return;
+    const left = cooldownLeft();
+    if (left <= 0) { if (tab === 'arena') render(); return; }
+    els.forEach(el => { el.textContent = fmtCd(left); });
+  }, 1000);
+
+  function medDialog() {
+    const d = new Date();
+    openModal(`<h3>Wann hast du sie genommen?</h3>
+      <form id="med-form">
+        <label class="field"><span class="lbl">Uhrzeit</span><input type="time" name="time" value="${pad(d.getHours())}:${pad(d.getMinutes())}" required></label>
+        <p class="hint">Du kannst die Zeit ändern, falls du es erst später einträgst. Gespeichert wird nur, dass und wann du sie genommen hast.</p>
+        <div class="actions"><button type="button" class="btn secondary" data-m="cancel">Abbrechen</button><button type="submit" class="btn">Speichern</button></div>
+      </form>`, (el) => {
+      el.querySelector('[data-m=cancel]').onclick = closeModal;
+      el.querySelector('form').onsubmit = (e) => {
+        e.preventDefault();
+        const [h, m] = String(new FormData(e.target).get('time')).split(':').map(Number);
+        const when = new Date(); when.setHours(h, m, 0, 0);
+        if (when.getTime() > now()) when.setDate(when.getDate() - 1); // Uhrzeit liegt in der Zukunft: gestern
+        put('meds', { id: uid(), ts: when.getTime() });
+        closeModal(); commit();
+        toast('Eingetragen ✓', `XP-Bonus ×${fmtMult(MED_FACTOR)} für 24 Stunden`);
+      };
+    });
+  }
+  function optionsCard() {
+    return `<h2 class="section">Zusatzfunktionen</h2><div class="card">
+      <label class="switch"><input type="checkbox" id="p-meals" ${mealsOn() ? 'checked' : ''}><span>Mahlzeiten-Punkte auf „Heute“</span></label>
+      <label class="switch"><input type="checkbox" id="p-pay" ${state.settings.mealPayEnabled ? 'checked' : ''}><span>Mahlzeiten mit ${MEAL_PAY_COST} Münzen ausgleichen können (der Bonus gilt dann trotzdem)</span></label>
+      <label class="switch"><input type="checkbox" id="p-meds" ${medsOn() ? 'checked' : ''}><span>XP-Bonus ×${fmtMult(MED_FACTOR)} nach der Einnahme von Medikamenten</span></label>
+      <p class="hint">Beides lässt sich jederzeit ein- und ausschalten. Wenn etwas mal ausfällt, kostet das nichts.</p></div>`;
+  }
+
+  // -------------------------------------------------------------------
   //  Abgeleitete Werte: Erfahrung, Level, Münzen, Serien
   // -------------------------------------------------------------------
   function totals() {
     const comps = alive('completions');
     const xp = comps.reduce((a, c) => a + (c.xp || 0), 0);
     const earned = comps.reduce((a, c) => a + (c.coins || 0), 0) +
-      alive('achievements').reduce((a, x) => a + (x.bonus || 0), 0);
-    const spent = alive('purchases').reduce((a, p) => a + (p.cost || 0), 0);
+      alive('achievements').reduce((a, x) => a + (x.bonus || 0), 0) +
+      alive('battles').reduce((a, b) => a + (b.coins || 0), 0);
+    const spent = alive('purchases').reduce((a, p) => a + (p.cost || 0), 0) +
+      alive('meals').reduce((a, m) => a + (m.cost || 0), 0);
     return { xp, coins: Math.max(0, earned - spent), comps };
   }
   // Level 1→2 braucht 75 XP, danach jeweils 25 XP mehr pro Stufe.
@@ -301,10 +617,12 @@
     const before = levelInfo(totals().xp).level;
     const d = DIFF[q.difficulty] || DIFF.easy;
     const ts = now();
+    const mult = medMult(ts);
     const c = {
       id: uid(), questId: q.id, title: q.title, difficulty: q.difficulty, source: q.source,
-      type: q.type, date: today(), week: weekKey(), ts, xp: d.xp, coins: d.coins
+      type: q.type, date: today(), week: weekKey(), ts, xp: Math.round(d.xp * mult), coins: d.coins
     };
+    if (mult > 1) c.mult = mult;
     const events = [];
     if (Math.random() < (DROP_CHANCE[q.difficulty] ?? 0.1)) {
       const item = rollItem(RARITY_WEIGHTS[q.difficulty] || RARITY_WEIGHTS.easy);
@@ -326,7 +644,7 @@
     }
     events.push(...checkAchievements());
     commit();
-    toast(`+${d.xp} XP · +${d.coins} 🪙`, pick(PRAISE));
+    toast(`+${c.xp} XP${mult > 1 ? ' (×' + fmtMult(mult) + ')' : ''} · +${d.coins} 🪙`, pick(PRAISE));
     if (events.length) queueEvents(events);
   }
 
@@ -397,7 +715,7 @@
   function render() {
     renderHero();
     const v = $('#view');
-    const fn = { today: viewToday, quests: viewQuests, rewards: viewRewards, collection: viewCollection, profile: viewProfile }[tab];
+    const fn = { today: viewToday, quests: viewQuests, arena: viewArena, rewards: viewRewards, collection: viewCollection, profile: viewProfile }[tab];
     v.innerHTML = fn();
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     $('#fab').classList.toggle('hidden', !['today', 'quests', 'rewards'].includes(tab));
@@ -415,18 +733,21 @@
     const li = levelInfo(xp);
     const st = streaks();
     const name = state.settings.name || 'Abenteurerin';
+    const boost = medBoost();
+    const boostPill = boost ? `<div class="boost-pill">${ico('ui', 'self', 14)} XP ×${fmtMult(boost.factor)} · noch ${boost.hours} h</div>` : '';
     $('#hero').innerHTML = `
-      <div class="hero">
-        <div class="avatar">${avatarIcon(state.settings.avatar || '🧙‍♀️', 46)}</div>
+      <div class="hero${boost ? ' boosted' : ''}">
+        <div class="avatar">${heroAvatar()}</div>
         <div class="info">
           <div class="row1"><span class="name">${esc(name)}</span><span class="lvl">Level ${li.level} · ${esc(titleFor(li.level))}</span></div>
           <div class="xpbar"><div style="width:${Math.round(li.pct * 100)}%"></div></div>
           <div class="row2">
-            <span>${ico('ui', 'xp', 15) || '⭐'} ${li.into}/${li.need} XP</span>
+            <span class="${boost ? 'xp-boost-num' : ''}">${ico('ui', 'xp', 15) || '⭐'} ${li.into}/${li.need} XP${boost ? ' <em>×' + fmtMult(boost.factor) + '</em>' : ''}</span>
             <span>${ico('ui', 'coin', 15) || '🪙'} ${coins}</span>
             <span>${ico('ui', 'streak', 15) || '🔥'} ${st.cur} ${st.cur === 1 ? 'Tag' : 'Tage'}</span>
             ${syncBadge()}
           </div>
+          ${boostPill}
         </div>
       </div>`;
   }
@@ -456,7 +777,7 @@
           <div class="q-meta">
             <span class="badge">${srcIcon(q.source)} ${s.label}</span>
             <span class="badge">${diffIcon(DIFF[q.difficulty] ? q.difficulty : 'easy')} ${d.label}</span>
-            <span class="xp">+${d.xp} XP</span>
+            ${xpBadge(d.xp)}
             ${extra}
           </div>
         </div>
@@ -490,6 +811,8 @@
       const xp = todayComps.reduce((a, c) => a + c.xp, 0);
       html += `<div class="card small">🎉 Heute geschafft: <b>${todayComps.length}</b> ${todayComps.length === 1 ? 'Quest' : 'Quests'} · <span class="xp">${xp} XP</span></div>`;
     }
+
+    html += dayCards();
 
     if (!quests.length) {
       return html + `<div class="card empty"><span class="big">📜</span>Noch keine Quests.<br>Tippe unten auf <b>+</b> und leg deine erste an –<br>gern etwas ganz Kleines.</div>`;
@@ -603,6 +926,7 @@
         <span class="lbl">Avatar</span>
         <div class="chips">${AVATARS.map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${avatarIcon(a, 34)}</button>`).join('')}</div>
       </div>
+      ${optionsCard()}
       <h2 class="section">Statistik</h2>
       <div class="stats">
         <div class="stat"><b>${s.total}</b><span>Quests erledigt</span></div>
@@ -895,6 +1219,30 @@
         infoModal(itemIcon(i, 96), i.n, i.d, `<div class="rarity r-${i.r}">${RARITY[i.r].label}</div>`);
         break;
       }
+      case 'meal': toggleMeal(t.dataset.slot); break;
+      case 'plan-open': planOpen = true; render(); break;
+      case 'list-toggle': {
+        const x = state.lists[id];
+        if (x) { put('lists', { ...x, done: !x.done }); commit(); }
+        break;
+      }
+      case 'list-del': remove('lists', id); commit(); break;
+      case 'med-open': medDialog(); break;
+      case 'meal-pay': payMeal(t.dataset.slot); break;
+      case 'cls': setSettings({ char: { cls: t.dataset.cls, alloc: { sta: 0, agi: 0, int: 0, str: 0 } } }); break;
+      case 'cls-reset': setSettings({ char: null }); break;
+      case 'stat-up': {
+        const c = charOf();
+        if (c && pointsLeft(c, playerLevel()) > 0 && ['sta', 'agi', 'int', 'str'].includes(t.dataset.stat)) {
+          setSettings({ char: { ...c, alloc: { ...c.alloc, [t.dataset.stat]: (c.alloc[t.dataset.stat] || 0) + 1 } } });
+        }
+        break;
+      }
+      case 'stat-reset': { const c = charOf(); if (c) setSettings({ char: { ...c, alloc: { sta: 0, agi: 0, int: 0, str: 0 } } }); break; }
+      case 'pet': setSettings({ pet: t.dataset.pet }); break;
+      case 'img-del': setSettings({ charImg: '' }); break;
+      case 'fight': startFight(t.dataset.mon); break;
+      case 'med-undo': remove('meds', id); commit(); toast('Eintrag entfernt'); break;
       case 'export': exportData(); break;
       case 'sync-now': syncNow(); break;
       case 'logout': confirmDialog('Abmelden?', 'Abmelden', () => sync.client.auth.signOut()); break;
@@ -906,10 +1254,21 @@
       state.settings = { ...state.settings, name: e.target.value.trim(), updatedAt: now() };
       commit();
     }
+    if (e.target.id === 'char-img') { processCharImage(e.target.files[0]); e.target.value = ''; }
+    if (e.target.id === 'p-meds' || e.target.id === 'p-meals' || e.target.id === 'p-pay') {
+      const key = e.target.id === 'p-meds' ? 'medEnabled' : e.target.id === 'p-pay' ? 'mealPayEnabled' : 'mealsEnabled';
+      state.settings = { ...state.settings, [key]: e.target.checked, updatedAt: now() };
+      commit();
+    }
     if (e.target.id === 'import-file') importData(e.target.files[0]);
   });
 
   document.addEventListener('submit', async (e) => {
+    if (e.target.classList.contains('list-add')) {
+      e.preventDefault();
+      addListItem(e.target.dataset.kind, new FormData(e.target).get('t'));
+      return;
+    }
     if (e.target.id !== 'login-form') return;
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -1024,6 +1383,7 @@
   window.addEventListener('focus', refresh);
   window.addEventListener('online', () => syncNow());
   setInterval(() => {
+    renderHero(); // Restzeit des XP-Bonus aktuell halten
     if (today() !== lastDay) { lastDay = today(); if (!modalOpen) render(); }
     if (document.visibilityState === 'visible') syncNow();
   }, 60000);

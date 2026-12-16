@@ -25,6 +25,7 @@
   <nav id="tabs">
     <button data-tab="today"><span data-ico="today">🗓️</span>Heute</button>
     <button data-tab="quests"><span data-ico="quests">📜</span>Quests</button>
+    <button data-tab="arena"><span data-ico="arena">⚔️</span>Arena</button>
     <button data-tab="rewards"><span data-ico="rewards">🎁</span>Belohnung</button>
     <button data-tab="collection"><span data-ico="collection">🏆</span>Sammlung</button>
     <button data-tab="profile"><span data-ico="profile">👤</span>Profil</button>
@@ -35,6 +36,7 @@
 
   <script src="config.js"></script>
   <script src="icons.js"></script>
+  <script src="arena.js"></script>
   <script>
     // Tab-Leiste: Emojis durch SVG-Icons ersetzen (ohne icons.js bleiben die Emojis)
     if (window.qbIcon) document.querySelectorAll('#tabs [data-ico]').forEach(function (el) {
