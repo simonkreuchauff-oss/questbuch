@@ -475,6 +475,7 @@
         <div class="fcol"><div class="mon-ico big">${window.qbMon ? window.qbMon(mon.id, 72) : ''}</div><b>${mon.name}</b>
           <div class="hpbar m"><div id="f-mhp" style="width:100%"></div></div><small id="f-mhpt">${mon.hp} / ${mon.hp}</small></div>
       </div>
+      <div class="d20wrap"><svg id="f-d20" width="84" height="84" viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 91,27 91,73 50,96 9,73 9,27" fill="#e0a93b" stroke="#120a05" stroke-width="4" stroke-linejoin="round"/><path d="M50 4L9 73H91Z M9 27H91 M9 73L50 96L91 73" fill="#ffd36a" stroke="#120a05" stroke-width="2.5" stroke-linejoin="round"/><text id="f-d20t" x="50" y="62" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-weight="800" font-size="30" fill="#3b2616">20</text></svg></div>
       <div class="flog" id="f-log" aria-live="polite"></div>
       <div class="actions"><button class="btn secondary" id="f-skip">Überspringen</button><button class="btn" id="f-done" hidden>Weiter</button></div>`, (el) => {
       const log = el.querySelector('#f-log');
@@ -488,6 +489,9 @@
           el.querySelector('#f-chp').style.width = Math.round(e.chp / pst.maxHp * 100) + '%';
           el.querySelector('#f-chpt').textContent = e.chp + ' / ' + pst.maxHp;
         }
+        const d20 = el.querySelector('#f-d20');
+        el.querySelector('#f-d20t').textContent = e.heal != null ? '+' + e.heal : e.roll;
+        d20.classList.remove('roll'); void d20.getBoundingClientRect(); d20.classList.add('roll');
         const ln = document.createElement('div');
         ln.className = 'ln ' + (e.who === 'm' ? 'm' : 'p') + (e.crit ? ' crit' : '');
         ln.innerHTML = `<span class="die">${e.heal != null ? '+' + e.heal : e.roll}</span><span>${esc(fightLine(e, mon, pname))}</span>`;
