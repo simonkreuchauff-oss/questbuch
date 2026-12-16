@@ -402,3 +402,14 @@ label.switch input { width: 22px; height: 22px; accent-color: #2dd4bf; flex: non
 .die { flex: none; min-width: 26px; text-align: center; font-size: 12px; font-weight: 700; padding: 1px 4px; border-radius: 6px; background: var(--card-2); }
 .statrow .grow, .pets .grow, .char-top .grow { flex: 1; min-width: 0; }
 .statrow .sv { flex: none; }
+
+/* Begleiter und Bild-Editor */
+.portrait.pet { border-color: #b79bff; box-shadow: 0 0 16px rgba(183, 155, 255, .5); }
+.fgroup { flex: 1.4; display: flex; gap: 6px; }
+.fgroup .fcol { min-width: 0; }
+.hpbar.c > div { background: linear-gradient(90deg, #b79bff, #7ff5e3); }
+.crop { position: relative; width: 240px; max-width: 100%; margin: 0 auto 14px; overflow: hidden; border-radius: 16px; background: #000; touch-action: none; }
+.crop canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: grab; }
+.crop::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .75); box-shadow: 0 0 0 999px rgba(0, 0, 0, .55); pointer-events: none; }
+.portrait.pet { border-radius: 50%; padding: 0; background: rgba(255, 255, 255, .08); border: 3px solid #b79bff; }
+.portrait.small.pet { border-width: 2px; }

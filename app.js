@@ -310,7 +310,7 @@
   const dayCards = () => mealCard() + medCard() + listCard();
 
   // -------------------------------------------------------------------
-  //  Arena: Charakter, Klasse, Werte und Kämpfe (Logik in arena.js)
+  //  Arena: Charakter, Begleiter, Werte und Kämpfe (Logik in arena.js)
   //  Verlieren kostet nichts. Hunger ist nur eine Anzeige.
   // -------------------------------------------------------------------
   const AR = window.QB_ARENA;
@@ -318,6 +318,7 @@
   const MEAL_HP_PCT = 0.10;             // je Mahlzeit +10 % Lebenspunkte (max. 3 Mahlzeiten)
   const MEAL_PAY_COST = 25;             // Münzen, um eine Mahlzeit auszugleichen
   const PETS = ['fox', 'owl', 'dragon', 'unicorn'];
+  const ZERO = () => ({ sta: 0, agi: 0, int: 0, str: 0 });
   let fightTimer = null;
 
   const safeImg = (s) => (typeof s === 'string' && s.length < 200000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(s)) ? s : '';
@@ -325,14 +326,23 @@
     const img = safeImg(state.settings.charImg);
     return img ? `<img class="avatar-img" alt="" src="${img}">` : avatarIcon(state.settings.avatar || '🧙‍♀️', 46);
   };
+  const sumOf = (o) => Object.values(o || {}).reduce((a, b) => a + (b || 0), 0);
   const charOf = () => (AR && state.settings.char && AR.CLASSES[state.settings.char.cls]) ? state.settings.char : null;
   const playerLevel = () => levelInfo(totals().xp).level;
   const mealsFedToday = () => !mealsOn() ? 0 : MEAL_SLOTS.filter(s => { const m = state.meals[today() + '-' + s.id]; return m && !m.deleted; }).length;
-  const pointsLeft = (c, lvl) => Math.max(0, (lvl - 1) * AR.POINTS_PER_LEVEL - Object.values(c.alloc || {}).reduce((a, b) => a + b, 0));
+  const pointsLeft = (c, lvl) => Math.max(0, (lvl - 1) * AR.POINTS_PER_LEVEL - sumOf(c.alloc));
   function playerStats() {
     const c = charOf();
     return c ? AR.derive(c.cls, c.alloc, playerLevel(), mealsFedToday() * MEAL_HP_PCT) : null;
   }
+  const ownedPets = () => PETS.filter(id => id === 'fox' || alive('drops').some(d => d.itemId === id));
+  const currentPet = () => ownedPets().includes(state.settings.pet) ? state.settings.pet : 'fox';
+  const petName = (id) => ITEM_BY_ID[id] ? ITEM_BY_ID[id].n : 'Begleiter';
+  const petAllocOf = (id) => ({ ...ZERO(), ...((state.settings.petAlloc || {})[id] || {}) });
+  const petPointsLeft = (id) => Math.max(0, (playerLevel() - 1) * AR.PET_POINTS_PER_LEVEL - sumOf(petAllocOf(id)));
+  const petImg = (id) => safeImg((state.settings.petImg || {})[id]);
+  const petStats = () => { const id = currentPet(); return AR && AR.derivePet ? AR.derivePet(id, petAllocOf(id), playerLevel(), mealsFedToday() * MEAL_HP_PCT) : null; };
+  const petPortrait = (id, size) => petImg(id) ? `<img src="${petImg(id)}" alt="">` : ico('item', id, Math.round(size * 0.62));
   function hunger() {
     if (!mealsOn()) return null;
     const hr = new Date().getHours();
@@ -341,8 +351,6 @@
     const h = last ? (now() - last) / 3600000 : Infinity;
     return h < 3 ? { id: 'full', label: 'satt' } : h < 5 ? { id: 'ok', label: 'zufrieden' } : { id: 'hungry', label: 'hungrig' };
   }
-  const ownedPets = () => PETS.filter(id => id === 'fox' || alive('drops').some(d => d.itemId === id));
-  const currentPet = () => ownedPets().includes(state.settings.pet) ? state.settings.pet : 'fox';
   const lastBattle = () => alive('battles').reduce((m, b) => Math.max(m, b.ts || 0), 0);
   const cooldownLeft = () => Math.max(0, lastBattle() + FIGHT_COOLDOWN - now());
   const fmtCd = (ms) => { const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + pad(s % 60); };
@@ -358,6 +366,8 @@
     toast('Ausgeglichen ✓', `Der Bonus gilt trotzdem. −${MEAL_PAY_COST} 🪙`);
   }
 
+  const statRows = (stats, left, action) => AR.STATS.map(st => `<div class="statrow"><div class="grow"><b>${st.label}</b><div class="muted small">${st.hint}</div></div><b class="sv">${stats[st.id]}</b><button class="btn small" data-action="${action}" data-stat="${st.id}" ${left ? '' : 'disabled'} aria-label="${st.label} erhöhen">+</button></div>`).join('');
+
   function viewArena() {
     if (!AR) return '<div class="card empty">Die Arena konnte nicht geladen werden.</div>';
     const c = charOf();
@@ -368,7 +378,8 @@
     const lvl = playerLevel(), ps = playerStats(), left = pointsLeft(c, lvl), k = AR.CLASSES[c.cls];
     const fed = mealsFedToday(), hg = hunger(), cd = cooldownLeft();
     const img = safeImg(state.settings.charImg);
-    const pets = ownedPets(), pet = currentPet(), petName = ITEM_BY_ID[pet] ? ITEM_BY_ID[pet].n : 'Begleiter';
+    const pets = ownedPets(), pet = currentPet(), pst = petStats(), ptype = AR.PET_TYPES[pet], pleft = petPointsLeft(pet);
+    const buff = fed ? ` <em class="buff">+${Math.round(fed * MEAL_HP_PCT * 100)} % Mahlzeiten</em>` : '';
     return `<div class="greeting"><h1>Arena</h1></div>
       <div class="card charcard">
         <div class="char-top">
@@ -376,13 +387,11 @@
           <div class="grow">
             <div class="char-name">${esc(state.settings.name || 'Abenteurerin')}</div>
             <div class="muted small">${ico('ui', 'c-' + c.cls, 16)} ${k.name} · Level ${lvl}</div>
-            <div class="small"><b>${ps.maxHp}</b> Lebenspunkte${fed ? ` <em class="buff">+${Math.round(fed * MEAL_HP_PCT * 100)} % Mahlzeiten</em>` : ''}</div>
+            <div class="small"><b>${ps.maxHp}</b> Lebenspunkte${buff}</div>
             ${hg ? `<div class="small muted">Du: ${hg.label}</div>` : ''}
           </div>
         </div>
-        <div class="pets">${pets.map(id => `<button class="pet ${id === pet ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(ITEM_BY_ID[id].n)}">${ico('item', id, 40)}</button>`).join('')}
-          <div class="small muted grow">${esc(petName)}${hg ? ': ' + hg.label : ''}</div></div>
-        <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">
+        <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:12px">
           <label class="btn secondary small">Bild wählen<input type="file" accept="image/*" id="char-img" hidden></label>
           ${img ? '<button class="btn secondary small" data-action="img-del">Bild entfernen</button>' : ''}
           <button class="btn secondary small" data-action="cls-reset">Klasse wechseln</button>
@@ -390,10 +399,31 @@
       </div>
       <h2 class="section">Werte <small>${left} ${left === 1 ? 'Punkt' : 'Punkte'} frei</small></h2>
       <div class="card">
-        ${AR.STATS.map(st => `<div class="statrow"><div class="grow"><b>${st.label}</b><div class="muted small">${st.hint}</div></div><b class="sv">${ps.stats[st.id]}</b><button class="btn small" data-action="stat-up" data-stat="${st.id}" ${left ? '' : 'disabled'} aria-label="${st.label} erhöhen">+</button></div>`).join('')}
+        ${statRows(ps.stats, left, 'stat-up')}
         <div class="muted small" style="margin-top:8px">Kritischer Treffer ab Würfelwurf ${ps.critMin} (W20) · Rüstung ${ps.ac} · ${ps.res.name}: ${ps.ability.name} kostet ${ps.ability.cost}</div>
         <div class="hint">Pro Level gibt es ${AR.POINTS_PER_LEVEL} Punkte. Du kannst sie jederzeit neu verteilen.</div>
         <button class="linkbtn small" data-action="stat-reset">Punkte zurücksetzen</button>
+      </div>
+      <h2 class="section">Begleiter <small>${pleft} ${pleft === 1 ? 'Punkt' : 'Punkte'} frei</small></h2>
+      <div class="card petcard">
+        <div class="pets">${pets.map(id => `<button class="pet ${id === pet ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(petName(id))}">${ico('item', id, 40)}</button>`).join('')}</div>
+        <div class="char-top" style="margin-top:12px">
+          <div class="portrait pet">${petPortrait(pet, 84)}</div>
+          <div class="grow">
+            <div class="char-name">${esc(petName(pet))}</div>
+            <div class="muted small">${ptype.title} · Level ${lvl}</div>
+            <div class="small"><b>${pst.maxHp}</b> Lebenspunkte${buff}</div>
+            ${hg ? `<div class="small muted">${hg.label}</div>` : ''}
+            <div class="muted small">${ptype.desc}</div>
+          </div>
+        </div>
+        <div style="margin-top:10px">${statRows(pst.stats, pleft, 'pet-stat-up')}</div>
+        <div class="hint">Pro Level gibt es ${AR.PET_POINTS_PER_LEVEL} Punkte für den Begleiter. Er kämpft an deiner Seite${ptype.heal ? ' und heilt dich' : ''}.</div>
+        <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">
+          <label class="btn secondary small">Bild wählen<input type="file" accept="image/*" id="pet-img" hidden></label>
+          ${petImg(pet) ? '<button class="btn secondary small" data-action="pet-img-del">Bild entfernen</button>' : ''}
+          <button class="linkbtn small" data-action="pet-stat-reset">Punkte zurücksetzen</button>
+        </div>
       </div>
       <h2 class="section">Gegner</h2>
       ${Object.values(AR.MONSTERS).map(m => `<div class="card"><div class="row">
@@ -407,28 +437,40 @@
   function startFight(monId) {
     const c = charOf(), mon = AR && AR.MONSTERS[monId];
     if (!c || !mon || cooldownLeft() > 0) return;
-    const ps = playerStats();
+    const ps = playerStats(), pst = petStats();
     const seed = Math.floor(Math.random() * 2147483647);
-    const r = AR.simulate(ps, mon, seed);
+    const r = AR.simulate(ps, mon, seed, pst);
     const coins = r.win ? mon.coins : 0;
     put('battles', { id: uid(), ts: now(), mon: monId, win: r.win, coins, seed });
     commit();
-    fightModal(ps, mon, r, coins);
+    fightModal(ps, mon, r, coins, pst);
   }
 
-  function fightLine(e, ps, mon) {
-    const who = e.who === 'p' ? 'Du' : mon.name;
-    if (e.fumble) return e.who === 'p' ? 'Du würfelst eine 1 – Patzer, das passiert.' : `${mon.name} würfelt eine 1 und stolpert.`;
-    if (!e.hit) return e.who === 'p' ? `Du würfelst ${e.roll} – daneben.` : `${mon.name} würfelt ${e.roll} – verfehlt dich.`;
-    if (e.who === 'p') return `${e.ability ? e.ability + '! ' : ''}Du würfelst ${e.roll} – ${e.crit ? 'KRITISCHER TREFFER! ' : 'Treffer. '}${e.dmg} Schaden.`;
-    return `${who} würfelt ${e.roll} – ${e.crit ? 'kritisch! ' : ''}${e.dmg} Schaden an dir.`;
+  function fightLine(e, mon, pname) {
+    if (e.heal != null) return `${pname} heilt dich um ${e.heal}.`;
+    if (e.who === 'm') {
+      const tgt = e.tgt === 'c' ? pname : 'dich';
+      if (e.fumble) return `${mon.name} würfelt eine 1 und stolpert.`;
+      if (!e.hit) return `${mon.name} würfelt ${e.roll} – verfehlt ${tgt}.`;
+      return `${mon.name} würfelt ${e.roll} – ${e.crit ? 'kritisch! ' : ''}${e.dmg} Schaden an ${tgt}.${e.down ? ' ' + pname + ' ist erschöpft und ruht sich aus.' : ''}`;
+    }
+    const who = e.who === 'c' ? pname : 'Du';
+    const verb = e.who === 'c' ? 'würfelt' : 'würfelst';
+    if (e.fumble) return `${who} ${verb} eine 1 – Patzer, das passiert.`;
+    if (!e.hit) return `${who} ${verb} ${e.roll} – daneben.`;
+    return `${e.ability ? e.ability + '! ' : ''}${who} ${verb} ${e.roll} – ${e.crit ? 'KRITISCHER TREFFER! ' : 'Treffer. '}${e.dmg} Schaden.`;
   }
 
-  function fightModal(ps, mon, r, coins) {
+  function fightModal(ps, mon, r, coins, pst) {
     const img = safeImg(state.settings.charImg);
+    const pid = currentPet(), pname = petName(pid);
     openModal(`<div class="fight">
-        <div class="fcol"><div class="portrait small cls-${ps.cls}">${img ? `<img src="${img}" alt="">` : ico('ui', 'c-' + ps.cls, 36)}</div><b>${esc(state.settings.name || 'Du')}</b>
-          <div class="hpbar"><div id="f-php" style="width:100%"></div></div><small id="f-phpt">${ps.maxHp} / ${ps.maxHp}</small></div>
+        <div class="fgroup">
+          <div class="fcol"><div class="portrait small cls-${ps.cls}">${img ? `<img src="${img}" alt="">` : ico('ui', 'c-' + ps.cls, 36)}</div><b>${esc(state.settings.name || 'Du')}</b>
+            <div class="hpbar"><div id="f-php" style="width:100%"></div></div><small id="f-phpt">${ps.maxHp} / ${ps.maxHp}</small></div>
+          ${pst ? `<div class="fcol"><div class="portrait small pet">${petPortrait(pid, 56)}</div><b>${esc(pname)}</b>
+            <div class="hpbar c"><div id="f-chp" style="width:100%"></div></div><small id="f-chpt">${pst.maxHp} / ${pst.maxHp}</small></div>` : ''}
+        </div>
         <div class="vs">gegen</div>
         <div class="fcol"><div class="mon-ico big">${window.qbMon ? window.qbMon(mon.id, 72) : ''}</div><b>${mon.name}</b>
           <div class="hpbar m"><div id="f-mhp" style="width:100%"></div></div><small id="f-mhpt">${mon.hp} / ${mon.hp}</small></div>
@@ -442,9 +484,13 @@
         el.querySelector('#f-mhp').style.width = Math.round(e.mhp / mon.hp * 100) + '%';
         el.querySelector('#f-phpt').textContent = e.php + ' / ' + ps.maxHp;
         el.querySelector('#f-mhpt').textContent = e.mhp + ' / ' + mon.hp;
+        if (pst) {
+          el.querySelector('#f-chp').style.width = Math.round(e.chp / pst.maxHp * 100) + '%';
+          el.querySelector('#f-chpt').textContent = e.chp + ' / ' + pst.maxHp;
+        }
         const ln = document.createElement('div');
-        ln.className = 'ln ' + e.who + (e.crit ? ' crit' : '');
-        ln.innerHTML = `<span class="die">${e.roll}</span><span>${esc(fightLine(e, ps, mon))}</span>`;
+        ln.className = 'ln ' + (e.who === 'm' ? 'm' : 'p') + (e.crit ? ' crit' : '');
+        ln.innerHTML = `<span class="die">${e.heal != null ? '+' + e.heal : e.roll}</span><span>${esc(fightLine(e, mon, pname))}</span>`;
         log.appendChild(ln);
         log.scrollTop = log.scrollHeight;
       };
@@ -471,23 +517,66 @@
     });
   }
 
-  function processCharImage(file) {
+  // Bild einpassen: verschieben und zoomen, Ergebnis wird quadratisch zugeschnitten
+  function imageEditor(file, outSize, onSave) {
     if (!file || !/^image\//.test(file.type)) return;
     const fr = new FileReader();
+    fr.onerror = () => toast('Das Bild konnte nicht gelesen werden');
     fr.onload = () => {
       const im = new Image();
-      im.onload = () => {
-        const S = 192, cv = document.createElement('canvas');
-        cv.width = cv.height = S;
-        const side = Math.min(im.width, im.height);
-        cv.getContext('2d').drawImage(im, (im.width - side) / 2, (im.height - side) / 2, side, side, 0, 0, S, S);
-        setSettings({ charImg: cv.toDataURL('image/jpeg', 0.82) });
-        toast('Bild gespeichert ✓');
-      };
       im.onerror = () => toast('Das Bild konnte nicht gelesen werden');
+      im.onload = () => cropDialog(im, outSize, onSave);
       im.src = fr.result;
     };
     fr.readAsDataURL(file);
+  }
+  function cropDialog(im, outSize, onSave) {
+    const V = 240;
+    const s0 = V / Math.min(im.width, im.height);
+    let zoom = 1, ox = (V - im.width * s0) / 2, oy = (V - im.height * s0) / 2;
+    const clamp = () => {
+      const sc = s0 * zoom;
+      ox = Math.min(0, Math.max(V - im.width * sc, ox));
+      oy = Math.min(0, Math.max(V - im.height * sc, oy));
+    };
+    openModal(`<h3>Bild einpassen</h3>
+      <div class="crop"><canvas id="crop-cv" width="${V}" height="${V}"></canvas></div>
+      <label class="field"><span class="lbl">Zoom</span><input type="range" id="crop-zoom" min="1" max="4" step="0.01" value="1"></label>
+      <p class="hint">Mit Finger oder Maus verschieben, mit dem Regler vergrößern. Der helle Kreis zeigt den sichtbaren Ausschnitt.</p>
+      <div class="actions"><button type="button" class="btn secondary" id="crop-cancel">Abbrechen</button><button type="button" class="btn" id="crop-ok">Speichern</button></div>`, (el) => {
+      const cv = el.querySelector('#crop-cv'), ctx = cv.getContext('2d');
+      const draw = () => { ctx.clearRect(0, 0, V, V); const sc = s0 * zoom; ctx.drawImage(im, ox, oy, im.width * sc, im.height * sc); };
+      clamp(); draw();
+      let drag = null;
+      cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+      cv.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        const k = V / cv.getBoundingClientRect().width;
+        ox += (e.clientX - drag.x) * k; oy += (e.clientY - drag.y) * k;
+        drag = { x: e.clientX, y: e.clientY };
+        clamp(); draw();
+      });
+      const end = () => { drag = null; };
+      cv.addEventListener('pointerup', end);
+      cv.addEventListener('pointercancel', end);
+      el.querySelector('#crop-zoom').addEventListener('input', (e) => {
+        const old = s0 * zoom, ix = (V / 2 - ox) / old, iy = (V / 2 - oy) / old;
+        zoom = parseFloat(e.target.value);
+        const sc = s0 * zoom;
+        ox = V / 2 - ix * sc; oy = V / 2 - iy * sc;
+        clamp(); draw();
+      });
+      el.querySelector('#crop-cancel').onclick = closeModal;
+      el.querySelector('#crop-ok').onclick = () => {
+        const out = document.createElement('canvas');
+        out.width = out.height = outSize;
+        const f = outSize / V, sc = s0 * zoom;
+        out.getContext('2d').drawImage(im, ox * f, oy * f, im.width * sc * f, im.height * sc * f);
+        closeModal();
+        onSave(out.toDataURL('image/jpeg', 0.82));
+        toast('Bild gespeichert ✓');
+      };
+    });
   }
 
   // Pausen-Anzeige aktuell halten
@@ -1242,6 +1331,16 @@
       case 'pet': setSettings({ pet: t.dataset.pet }); break;
       case 'img-del': setSettings({ charImg: '' }); break;
       case 'fight': startFight(t.dataset.mon); break;
+      case 'pet-stat-up': {
+        const id = currentPet();
+        if (petPointsLeft(id) > 0 && ['sta', 'agi', 'int', 'str'].includes(t.dataset.stat)) {
+          const a = petAllocOf(id);
+          setSettings({ petAlloc: { ...(state.settings.petAlloc || {}), [id]: { ...a, [t.dataset.stat]: (a[t.dataset.stat] || 0) + 1 } } });
+        }
+        break;
+      }
+      case 'pet-stat-reset': setSettings({ petAlloc: { ...(state.settings.petAlloc || {}), [currentPet()]: ZERO() } }); break;
+      case 'pet-img-del': { const m = { ...(state.settings.petImg || {}) }; delete m[currentPet()]; setSettings({ petImg: m }); break; }
       case 'med-undo': remove('meds', id); commit(); toast('Eintrag entfernt'); break;
       case 'export': exportData(); break;
       case 'sync-now': syncNow(); break;
@@ -1254,7 +1353,14 @@
       state.settings = { ...state.settings, name: e.target.value.trim(), updatedAt: now() };
       commit();
     }
-    if (e.target.id === 'char-img') { processCharImage(e.target.files[0]); e.target.value = ''; }
+    if (e.target.id === 'char-img') {
+      const f = e.target.files[0]; e.target.value = '';
+      imageEditor(f, 192, (u) => setSettings({ charImg: u }));
+    }
+    if (e.target.id === 'pet-img') {
+      const f = e.target.files[0], id = currentPet(); e.target.value = '';
+      imageEditor(f, 160, (u) => setSettings({ petImg: { ...(state.settings.petImg || {}), [id]: u } }));
+    }
     if (e.target.id === 'p-meds' || e.target.id === 'p-meals' || e.target.id === 'p-pay') {
       const key = e.target.id === 'p-meds' ? 'medEnabled' : e.target.id === 'p-pay' ? 'mealPayEnabled' : 'mealsEnabled';
       state.settings = { ...state.settings, [key]: e.target.checked, updatedAt: now() };
