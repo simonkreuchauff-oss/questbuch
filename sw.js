@@ -1,6 +1,6 @@
 // Service Worker: macht die App offline nutzbar.
 // Bei jeder Änderung an den App-Dateien die Versionsnummer erhöhen.
-const CACHE = 'questbuch-v16';
+const CACHE = 'questbuch-v17';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './icons.js', './arena.js', './house.js', './images/monsters/goblin.webp', './images/monsters/wolf.webp', './images/monsters/troll.webp', './fonts/fraunces-800.woff2', './fonts/nunito-600.woff2', './fonts/nunito-800.woff2', './config.js', './lib/supabase-2.121.0.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',

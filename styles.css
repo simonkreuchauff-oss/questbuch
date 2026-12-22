@@ -530,6 +530,10 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 .seed { flex: 0 0 88px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; background: none; border: none; color: var(--text); font-size: 12px; font-weight: 700; }
 .seed span { display: grid; place-items: center; width: 60px; height: 60px; background: #e8cf9c; border: 3px solid var(--ink); border-radius: 16px; }
 
+/* Beschreibungen */
+.bio { margin: 12px 0 6px; padding: 10px 14px; background: #fbf1d9; border-left: 4px solid #e0a93b; border-radius: 4px 12px 12px 4px; font-size: 14px; font-style: italic; white-space: pre-line; overflow-wrap: anywhere; }
+.charcard > .linkbtn { margin-top: 10px; }
+
 /* Zuhause */
 .room { position: relative; margin: 0 -8px 12px; }
 .roomturn { position: absolute; bottom: 4px; width: 46px; height: 46px; display: grid; place-items: center; background: #ffd36a; border: 3px solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); color: var(--ink); font-size: 24px; line-height: 1; }

@@ -129,7 +129,14 @@
       '<svg x="' + -size / 2 + '" y="' + (3 - size) + '" width="' + size + '" height="' + size + '" viewBox="' + g.vb + '" overflow="visible">' + g.s + '</svg>' : '';
   }
   // list: Einträge { id, kind, ref, u, v, dir, z, on, slot } in der gezeigten Ansicht; stageOf(pflanzenId) → "sunflower-3"; label(r) → Name
-  function scene(list, sel, stageOf, label) {
+  // view: Vierteldrehungen des Zimmers. Dielen, Fenster (Wand 1) und Tür (Wand 3) drehen mit.
+  function background(view) {
+    var q = window.qbRaw('room'), wall = function (d) { d = (d + view) % 4; return d > 1 ? null : d; };
+    var hang = function (s, d) { d = wall(d); return d === null ? '' : '<g' + (d ? ' transform="scale(-1 1)"' : '') + '>' + s + '</g>'; };
+    var turn = (view % 2 ? 'scale(-1 1) ' : '') + (view > 1 ? 'rotate(180 0 ' + N * 12.5 + ')' : '');
+    return q.edge + '<g transform="' + turn + '">' + q.floor + '</g>' + q.walls + hang(q.window, 1) + hang(q.door, 3);
+  }
+  function scene(list, sel, stageOf, label, view) {
     var by = {}; list.forEach(function (r) { by[r.id] = r; });
     var top = list.filter(function (r) { return !r.on || !by[r.on]; });
     function draw(r, x, y, size) {
@@ -145,7 +152,7 @@
     }
     var html = '';
     top.filter(function (r) { return isWall(r) && !hiddenWall(r); }).concat(order(top.filter(function (r) { return !isWall(r); }))).forEach(function (r) { var a = anchor(r); html += draw(r, a[0], a[1], SIZE[r.kind]); });
-    return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Zimmer">' + window.qbRaw('room').s + html + '</svg>';
+    return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Zimmer">' + background(view || 0) + html + '</svg>';
   }
 
   window.QB_HOUSE = { STEPS: STEPS, DAY_CAP: DAY_CAP, PLANTS: PLANTS, FURN: FURN, growth: growth, scene: scene, place: place, anchor: anchor, isWall: isWall, nearSlot: nearSlot, freeSlots: freeSlots, rot: rot, turn: turn };

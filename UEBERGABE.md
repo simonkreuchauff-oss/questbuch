@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v16`.*
+*Stand: Version `questbuch-v17`.*
 
 ## 1. Worum es geht
 
@@ -86,7 +86,8 @@ state = {
               charImg (Data-URL, JPEG 192 px), pet (Gegenstands-ID), petAlloc: { [petId]: alloc },
               petImg: { [petId]: Data-URL, JPEG 160 px }, equip: { weapon, head, chest, trinket },
               potion (gewählter Trank), arenaSince (Zeitstempel),
-              drinksEnabled (Standard an), bookFrom (Einträge davor zeigt das Questbuch nicht) },
+              drinksEnabled (Standard an), bookFrom (Einträge davor zeigt das Questbuch nicht),
+              charBio (eigener Text, höchstens 400 Zeichen), petBio: { [petId]: Text } },
   quests (optional steps: [{ id, text, doneFor }]), completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
   meals:   { [YYYY-MM-DD-slot]: { date, slot: breakfast|lunch|dinner, ts, paid?, cost? } },
   meds:    { [id]: { ts } },
@@ -121,7 +122,7 @@ state = {
 - **Tagesplan:** drei Checklisten (Need-to-do, Should-do, Wanna-do), höchstens 3 Einträge je Liste, jeder Tag beginnt leer, keine XP. Beim Öffnen ohne Einträge erscheint ein freundlicher Hinweis. Es gibt keine Push-Erinnerung.
 - **Mahlzeiten:** drei Punkte pro Tag (Frühstück, Mittag, Abend). Jede Mahlzeit gibt Charakter und Begleiter **+10 % Lebenspunkte** im Kampf. Hunger ist **nur eine Anzeige** (satt unter 3 h, zufrieden unter 5 h, sonst hungrig, nachts 22–6 Uhr „ruht sich aus“) ohne Wirkung auf Werte. Optional: Mahlzeit mit 25 Münzen ausgleichen (Standard aus).
 - **Trinken und Pflanzen:** Auf „Heute“ trägt man 200, 300 oder 500 ml ein, das gießt die aktuelle Pflanze (5 Sorten). Sie wächst nach 2, dann 4, 6, 8 und 10 weiteren Litern (`STEPS`), zusammen 30 l. Pro Tag zählen höchstens 3 l fürs Wachsen (`DAY_CAP`), damit niemand für die Pflanze zu viel trinkt. Pflanzen welken nie. Abschaltbar im Profil.
-- **Zuhause** (Sammlung → Zuhause): Zimmer mit 7 × 7 Feldern und vier Wänden, in Vierteldrehungen drehbar. Zu sehen sind immer die zwei hinteren Wände, Möbel haben dafür Rückansichten (Feld `back` bei den Möbeln in `icons.js`). Gespeichert wird immer in den Koordinaten der ersten Ansicht. Möbel, Pflanzen, Fundstücke und Trophäen lassen sich im Modus „Einrichten“ frei ziehen, Kleines rastet auf Regal, Tisch, Sessel, Kamin und Truhe ein. Aufstellen kann man so viele Stücke, wie man besitzt. Das erste Regal (`start-shelf`) gehört allen.
+- **Zuhause** (Sammlung → Zuhause): Zimmer mit 7 × 7 Feldern und vier Wänden, in Vierteldrehungen drehbar. Zu sehen sind immer die zwei hinteren Wände, Möbel haben dafür Rückansichten (Feld `back` bei den Möbeln in `icons.js`). Ein Fenster und gegenüber eine Tür sind fest eingebaut, die Dielen drehen sich mit, so erkennt man die Blickrichtung. Gespeichert wird immer in den Koordinaten der ersten Ansicht. Möbel, Pflanzen, Fundstücke und Trophäen lassen sich im Modus „Einrichten“ frei ziehen, Kleines rastet auf Regal, Tisch, Sessel, Kamin und Truhe ein. Aufstellen kann man so viele Stücke, wie man besitzt. Das erste Regal (`start-shelf`) gehört allen.
 - **Möbel:** 10 Stück, 50–260 Münzen, mehrfach kaufbar. Nach einer Quest findet man mit 40 % der normalen Fund-Chance (`FURN_SHARE`) eins, das noch fehlt.
 - **Questbuch** (Profil): Übersicht nach Quest (mit Anzahl), nach Tag und nach Kampf. Ausgelassene Tage werden nicht gezeigt. „Ausblenden“ setzt nur `hidden: true`, „Buch leeren“ setzt `bookFrom`. XP, Münzen und Trophäen bleiben, beides lässt sich wieder einblenden. Die Datensätze selbst werden dabei nicht gelöscht.
 - **Kampfmarken:** Jede erledigte Quest gibt eine, jeder Kampf kostet eine (Zählung ab `arenaSince`). Ohne Marke ist „Kämpfen“ gesperrt. Es gibt keinen Timer.
@@ -176,6 +177,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v17:** Zimmer mit festem Fenster, Tür und mitdrehenden Dielen; Charakter und Gefährte im Profil, beide mit eigener Beschreibung (auch in der Arena zu sehen).
 - **v16:** Trinken gießt Pflanzen (5 Sorten, 5 Schritte), isometrisches, drehbares Zuhause zum Einrichten mit 10 Möbeln, Questbuch statt Verlauf im Profil.
 - **v15:** Arena mit Stufen: 3 zufällige Gegner je Stufe 1–5 und Troll als Boss (stärker als bisher). 12 neue Ausrüstungsteile, 10 neue Fundstücke, 16 Trophäen mit eigenem Reiter in der Sammlung.
 - **v14:** Alle Fundstücke, Ausrüstung, Tränke, Erfolge und Avatare neu gezeichnet (88 Icons).

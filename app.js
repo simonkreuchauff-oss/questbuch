@@ -464,7 +464,7 @@
   function viewHome() {
     if (!HO || !AR) return '<div class="card empty">Das Zimmer konnte nicht geladen werden.</div>';
     const list = houseShown(), sel = houseEdit && list.find(r => r.id === houseSel);
-    let html = `<div class="room ${houseEdit ? 'edit' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)))}
+    let html = `<div class="room ${houseEdit ? 'edit' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)), houseView)}
       <button class="roomturn l" data-action="home-view" data-n="3" aria-label="Zimmer nach links drehen">↺</button>
       <button class="roomturn r" data-action="home-view" data-n="1" aria-label="Zimmer nach rechts drehen">↻</button></div>`;
     if (!houseEdit) {
@@ -617,6 +617,36 @@
   const fmtCd = (ms) => { const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + pad(s % 60); };
   const setSettings = (patch) => { state.settings = { ...state.settings, ...patch, updatedAt: now() }; commit(); };
 
+  // Eigene Texte über den Charakter und die Gefährten (je Tier einer)
+  const BIO_MAX = 400;
+  const bioOf = (pid) => String((pid ? (state.settings.petBio || {})[pid] : state.settings.charBio) || '');
+  const bioText = (pid) => bioOf(pid) ? `<div class="bio">${esc(bioOf(pid))}</div>` : '';
+  function bioDialog(pid) {
+    openModal(`<h3>${pid ? 'Über ' + esc(petName(pid)) : 'Über meinen Charakter'}</h3>
+      <textarea id="bio" rows="6" maxlength="${BIO_MAX}" aria-label="Beschreibung" placeholder="${pid ? 'Woher kennt ihr euch? Was mag dein Gefährte am liebsten?' : 'Woher kommst du? Was macht dich aus? Wovon träumst du?'}">${esc(bioOf(pid))}</textarea>
+      <div class="actions"><button class="btn secondary" data-m="cancel">Abbrechen</button><button class="btn" data-m="ok">Speichern</button></div>`, (el) => {
+      el.querySelector('[data-m=cancel]').onclick = closeModal;
+      el.querySelector('[data-m=ok]').onclick = () => {
+        const text = el.querySelector('#bio').value.trim().slice(0, BIO_MAX);
+        closeModal();
+        setSettings(pid ? { petBio: { ...(state.settings.petBio || {}), [pid]: text } } : { charBio: text });
+      };
+    });
+  }
+  function aboutCards() {
+    const c = charOf(), lvl = playerLevel(), pid = currentPet(), pt = AR && AR.PET_TYPES[pid], img = safeImg(state.settings.charImg);
+    const edit = (id) => `<button class="linkbtn small" data-action="bio" data-id="${id}">${bioOf(id) ? 'Text ändern' : 'Etwas darüber schreiben'}</button>`;
+    return `<h2 class="section">Mein Charakter</h2><div class="card charcard"><div class="char-top">
+        <div class="portrait ${c ? 'cls-' + c.cls : ''}">${img ? `<img src="${img}" alt="">` : avatarIcon(state.settings.avatar || '🧙‍♀️', 72)}</div>
+        <div class="grow"><div class="char-name">${esc(state.settings.name || 'Abenteurerin')}</div>
+          <div class="muted small">${c ? AR.CLASSES[c.cls].name + ' · ' : ''}Level ${lvl} · ${esc(titleFor(lvl))}</div></div></div>${bioText('')}${edit('')}</div>
+      <h2 class="section">Mein Gefährte</h2><div class="card charcard"><div class="char-top">
+        <div class="portrait pet">${petPortrait(pid, 84)}</div>
+        <div class="grow"><div class="char-name">${esc(petName(pid))}</div>${pt ? `<div class="muted small">${pt.title} · Level ${lvl}</div><div class="muted small">${pt.desc}</div>` : ''}</div></div>
+        ${ownedPets().length > 1 ? `<div class="pets">${ownedPets().map(id => `<button class="pet ${id === pid ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(petName(id))}">${ico('item', id, 40)}</button>`).join('')}</div>` : ''}
+        ${bioText(pid)}${edit(pid)}</div>`;
+  }
+
   function payMeal(slot) {
     const id = today() + '-' + slot;
     const m = state.meals[id];
@@ -672,6 +702,7 @@
             <div class="tokens">${ico('ui', 'arena', 14)} ${tokens} ${tokens === 1 ? 'Kampfmarke' : 'Kampfmarken'}</div>
           </div>
         </div>
+        ${bioText('')}
         <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:12px">
           <label class="btn secondary small">Bild wählen<input type="file" accept="image/*" id="char-img" hidden></label>
           ${img ? '<button class="btn secondary small" data-action="img-del">Bild entfernen</button>' : ''}
@@ -699,6 +730,7 @@
             <div class="muted small">${ptype.desc}</div>
           </div>
         </div>
+        ${bioText(pet)}
         <div style="margin-top:10px">${statRows(pst.stats, pleft, 'pet-stat-up')}</div>
         <div class="hint">Pro Level gibt es ${AR.PET_POINTS_PER_LEVEL} Punkte für den Begleiter. Er kämpft an deiner Seite${ptype.heal ? ' und heilt dich' : ''}.</div>
         <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">
@@ -1408,6 +1440,7 @@
         <span class="lbl">Avatar</span>
         <div class="chips">${AVATARS.map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${avatarIcon(a, 34)}</button>`).join('')}</div>
       </div>
+      ${aboutCards()}
       ${optionsCard()}
       <h2 class="section">Statistik</h2>
       <div class="stats">
@@ -1867,6 +1900,7 @@
         break;
       }
       case 'stat-reset': { const c = charOf(); if (c) setSettings({ char: { ...c, alloc: { sta: 0, agi: 0, int: 0, str: 0 } } }); break; }
+      case 'bio': bioDialog(id || ''); break;
       case 'pet': setSettings({ pet: t.dataset.pet }); break;
       case 'img-del': setSettings({ charImg: '' }); break;
       case 'fight': startFight(t.dataset.stage); break;
