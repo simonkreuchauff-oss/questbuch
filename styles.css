@@ -543,6 +543,9 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 .room.edit .pl { cursor: grab; }
 .room.edit .pl.sel { filter: drop-shadow(0 0 2px #fff3c4) drop-shadow(0 0 5px #ffd36a); }
 .room.edit .pl.drag { opacity: .85; cursor: grabbing; }
+/* Fenster und Tür an den vorderen Wänden: beim Einrichten durchscheinend, Dahinterliegendes bleibt greifbar */
+.room .outer { pointer-events: none; }
+.room.edit .outer { opacity: .35; }
 .roombar { flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .roombar .grow { flex: 1 0 100%; }
 .stuff { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
