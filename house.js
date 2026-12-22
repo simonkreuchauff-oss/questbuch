@@ -70,6 +70,7 @@
   var geo = function (id) { return window.qbRaw('furn', id); };
   var isPet = function (r) { return r.kind === 'item' && !!window.qbRaw('pet', r.ref); };
   var isWall = function (r) { return r.kind === 'furn' && !r.hang && geo(r.ref).wall; };
+  var isFlat = function (r) { return r.kind === 'furn' && (r.ref === 'rug' || !!geo(r.ref).flat); }; // liegt flach auf dem Boden (Teppich, Teich)
   var p = function (u, v) { return [(u - v) * 25, (u + v) * 12.5]; };
   var clamp = function (x, a, b) { return Math.min(b, Math.max(a, x)); };
   var snap = function (x) { return Math.round(x * 4) / 4; };
@@ -153,7 +154,7 @@
     var best = null, bd = 99;
     var blocked = function (u, v) {
       return list.some(function (r) {
-        if (r.on || r.hang || isWall(r) || r.ref === 'rug') return false;
+        if (r.on || r.hang || isWall(r) || isFlat(r)) return false;
         var s = foot(r), e = s[0] ? 0.45 : 0.8;
         return u > r.u - e && u < r.u + s[0] + e && v > r.v - e && v < r.v + s[1] + e;
       });
@@ -167,7 +168,7 @@
 
   // Zeichenreihenfolge: von hinten nach vorn
   function order(list) {
-    var box = list.map(function (r) { var s = foot(r), e = s[0] ? 0 : 0.2; return { r: r, u1: r.u - e, v1: r.v - e, u2: r.u + s[0] + e, v2: r.v + s[1] + e, flat: r.kind === 'furn' && r.ref === 'rug' }; });
+    var box = list.map(function (r) { var s = foot(r), e = s[0] ? 0 : 0.2; return { r: r, u1: r.u - e, v1: r.v - e, u2: r.u + s[0] + e, v2: r.v + s[1] + e, flat: isFlat(r) }; });
     function behind(a, b) { // liegt a hinter b?
       if (a.flat !== b.flat) return a.flat;
       var ab = a.u2 <= b.u1 + 0.01 || a.v2 <= b.v1 + 0.01, ba = b.u2 <= a.u1 + 0.01 || b.v2 <= a.v1 + 0.01;
@@ -229,6 +230,8 @@
     }
     var html = '';
     top.filter(function (r) { return isWall(r) && !hiddenWall(r); }).concat(order(top.filter(function (r) { return !isWall(r); }))).forEach(function (r) { var a = anchor(r); html += draw(r, a[0], a[1], isPet(r) ? 54 : SIZE[r.kind]); });
+    // look.garden: Wiese mit Zaun statt Wänden, ohne Fenster und Tür (garden.js)
+    if (look.garden) return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Garten">' + window.qbRaw('garden', 'bg') + html + '</svg>';
     return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Zimmer">' + background(view || 0, look) + html + fixed(view || 0, true) + '</svg>';
   }
 

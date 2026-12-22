@@ -77,7 +77,11 @@
   };
 
   // Rohdaten für das Zimmer in house.js: { vb, s, … }
+  // Weitere Zeichnungen aus anderen Dateien eintragen (garden.js: Gartensachen als „furn“)
+  window.qbAddRaw = function (kind, id, data) { QB[kind] = QB[kind] || {}; QB[kind][id] = data; };
+
   window.qbRaw = function (kind, id) {
+    if (kind === 'garden') return QB.garden && QB.garden[id]; // Garten-Hintergrund aus garden.js
     if (kind === 'room') return QB.room; // { edge, papers, floors, frame, window, door, windowBack, doorBack }
     if (kind === 'pet') return QB.pet[id] && { vb: '-4 -2 72 72', s: QB.pet[id][0], asleep: QB.pet[id][1] };
     if (kind === 'look') { // Muster von Tapeten (wall-…) und Böden (floor-…)

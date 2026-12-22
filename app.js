@@ -420,6 +420,11 @@
   //  Zuhause: gefundene und gekaufte Sachen frei im Zimmer anordnen
   // -------------------------------------------------------------------
   let houseEdit = false, houseSel = '', houseCat = 'furn', houseDrag = null, houseView = 0; // houseView: Vierteldrehungen des Zimmers
+  // Zweites Feld: der Garten (garden.js). Einträge dort haben area: 'garden', alle anderen stehen im Zimmer.
+  let houseArea = 'room';
+  const areaOf = (r) => r.area === 'garden' ? 'garden' : 'room';
+  const isGardenFurn = (ref) => !!(HO.FURN[ref] && HO.FURN[ref].garden);
+  const canHangHere = (r) => houseArea === 'room' && HO.canHang(r);
   const START_SHELF = { id: 'start-shelf', kind: 'furn', ref: 'shelf', u: 2.5, v: 0, dir: 0 }; // das erste Regal gehört allen
   const HOME_PET = 'home-pet';
   const HOUSE_CATS = { furn: 'Möbel', plant: 'Pflanzen', item: 'Fundstücke', tro: 'Trophäen' };
@@ -455,21 +460,24 @@
   const houseName = (r) => r.kind === 'furn' ? HO.FURN[r.ref].n : r.kind === 'tro' ? AR.TROPHIES[r.ref].n
     : r.kind === 'plant' ? HO.PLANTS[state.plants[r.ref].kind].n : PETS.includes(r.ref) ? petName(r.ref) : ITEM_BY_ID[r.ref].n;
   // Was im Zimmer steht. Sachen, die es nicht mehr gibt (z. B. nach „Rückgängig“), werden übersprungen.
-  function housePlaced() {
+  // Alles, was aufgestellt ist, in Zimmer und Garten zusammen (zum Zählen)
+  function housePlacedAll() {
     const own = {}, all = alive('house').filter(r => r.id !== HOME_PET);
     if (!state.house[START_SHELF.id]) all.unshift(START_SHELF);
     Object.keys(HOUSE_CATS).forEach(k => { own[k] = { ...houseOwned(k) }; });
-    const list = all.filter(r => own[r.kind] && own[r.kind][r.ref]-- > 0);
-    // Der aktuelle Gefährte wohnt immer hier. Wer noch keinen Platz für ihn ausgesucht hat, findet ihn auf dem Boden.
+    const list = all.filter(r => own[r.kind] && own[r.kind][r.ref]-- > 0 && (r.kind !== 'furn' || isGardenFurn(r.ref) === (areaOf(r) === 'garden')));
+    // Der aktuelle Gefährte wohnt immer hier. Wer noch keinen Platz für ihn ausgesucht hat, findet ihn im Zimmer auf dem Boden.
     const pet = currentPet(), spot = state.house[HOME_PET];
-    if (!list.some(r => r.kind === 'item' && r.ref === pet)) list.push({ ...(spot && !spot.deleted ? spot : HO.freeSpot(list)), id: HOME_PET, kind: 'item', ref: pet });
+    if (!list.some(r => r.kind === 'item' && r.ref === pet)) list.push({ ...(spot && !spot.deleted ? spot : HO.freeSpot(list.filter(r => areaOf(r) === 'room'))), id: HOME_PET, kind: 'item', ref: pet });
     // Steht das Möbel nicht mehr da, kommt die Sache darauf auf den Boden
     return list.map(r => r.on && !list.some(x => x.id === r.on) ? { ...r, on: undefined, slot: undefined } : r);
   }
+  const housePlaced = (area = houseArea) => housePlacedAll().filter(r => areaOf(r) === area);
   const houseIcon = (kind, ref, size) => ico(kind, kind === 'plant' ? plantStage(ref) : ref, size);
   const houseAvailable = (kind) => {
-    const own = houseOwned(kind), placed = housePlaced();
-    return Object.keys(own).map(ref => ({ ref, n: own[ref] - placed.filter(r => r.kind === kind && r.ref === ref).length })).filter(x => x.n > 0);
+    const own = houseOwned(kind), placed = housePlacedAll();
+    return Object.keys(own).filter(ref => kind !== 'furn' || isGardenFurn(ref) === (houseArea === 'garden'))
+      .map(ref => ({ ref, n: own[ref] - placed.filter(r => r.kind === kind && r.ref === ref).length })).filter(x => x.n > 0);
   };
   const houseShown = () => housePlaced().map(r => HO.rot(r, houseView)); // wie gerade zu sehen
   const saveShown = (r) => saveSpot(HO.rot(r, 4 - houseView));
@@ -477,7 +485,7 @@
   function houseAdd(kind, ref) {
     if (!houseAvailable(kind).some(x => x.ref === ref)) return;
     const list = houseShown();
-    let r = { id: uid(), kind, ref, u: 3.5, v: 3.5, ...(kind === 'furn' ? { dir: 0 } : {}) };
+    let r = { id: uid(), kind, ref, u: 3.5, v: 3.5, ...(kind === 'furn' ? { dir: 0 } : {}), ...(houseArea === 'garden' ? { area: 'garden' } : {}) };
     if (HO.isWall(r)) r = HO.place(r, 100, 100 * 0.5 - 118);
     else if (kind === 'furn') r = HO.place(r, 0, 45);
     else {
@@ -499,7 +507,7 @@
   // An die Decke hängen oder wieder abnehmen (Windspiel, Laterne, Schmetterling, Sternenstaub, Wimpelkette)
   function houseHang() {
     const list = houseShown(), r = list.find(x => x.id === houseSel);
-    if (!r || !HO.canHang(r)) return;
+    if (!r || !canHangHere(r)) return;
     const { hang, on, slot, ...o } = r;
     if (hang) { // abnehmen: Kleines landet darunter auf dem Boden, die Wimpelkette an der nächsten Wand
       const a = HO.anchor(r);
@@ -517,8 +525,21 @@
   function houseSelButtons(sel) {
     const pet = sel.kind === 'item' && sel.ref === currentPet();
     return (sel.kind === 'furn' ? '<button class="btn small secondary" data-action="home-turn">Drehen</button>' : '') +
-      (HO.canHang(sel) ? `<button class="btn small secondary" data-action="home-hang">${sel.hang ? 'Abnehmen' : 'Aufhängen'}</button>` : '') +
+      (canHangHere(sel) ? `<button class="btn small secondary" data-action="home-hang">${sel.hang ? 'Abnehmen' : 'Aufhängen'}</button>` : '') +
+      (sel.kind !== 'furn' ? `<button class="btn small secondary" data-action="home-move">${houseArea === 'garden' ? 'Ins Zimmer' : 'In den Garten'}</button>` : '') +
       (pet ? '' : '<button class="btn small secondary" data-action="home-store">Wegräumen</button>');
+  }
+  // Pflanze, Fundstück, Trophäe oder Gefährte zwischen Zimmer und Garten tragen
+  function houseMove() {
+    const r = housePlaced().find(x => x.id === houseSel);
+    if (!r || r.kind === 'furn') return;
+    const to = houseArea === 'garden' ? 'room' : 'garden';
+    const spot = HO.freeSpot(housePlaced(to));
+    const { on, slot, hang, area, ...o } = r;
+    saveSpot({ ...o, u: spot.u, v: spot.v, ...(to === 'garden' ? { area: 'garden' } : {}) });
+    houseSel = '';
+    commit();
+    toast(to === 'garden' ? `${houseName(r)} ist jetzt im Garten 🌿` : `${houseName(r)} ist jetzt im Zimmer 🏠`);
   }
   function houseStore(id) {
     const list = housePlaced(), r = list.find(x => x.id === (id || houseSel));
@@ -531,7 +552,10 @@
   function viewHome() {
     if (!HO || !AR) return '<div class="card empty">Das Zimmer konnte nicht geladen werden.</div>';
     const list = houseShown(), sel = houseEdit && list.find(r => r.id === houseSel);
-    let html = `<div class="room ${houseEdit ? 'edit' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)), houseView, { wall: lookNow('wall').slice(5), floor: lookNow('floor').slice(6), asleep: petAsleep(), tap: !houseEdit })}
+    const garden = houseArea === 'garden' && !!HO.GARDEN;
+    if (garden && LOOK_CATS[houseCat]) houseCat = 'furn'; // Tapeten und Böden gibt es nur drinnen
+    let html = `${HO.GARDEN ? `<div class="chips areatabs"><button class="chipbtn ${garden ? '' : 'active'}" data-action="home-area" data-v="room">🏠 Zimmer</button><button class="chipbtn ${garden ? 'active' : ''}" data-action="home-area" data-v="garden">🌿 Garten</button></div>` : ''}
+      <div class="room ${houseEdit ? 'edit' : ''}${garden ? ' garden' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)), houseView, { wall: lookNow('wall').slice(5), floor: lookNow('floor').slice(6), asleep: petAsleep(), tap: !houseEdit, garden })}
       <button class="roomturn l" data-action="home-view" data-n="3" aria-label="Zimmer nach links drehen">↺</button>
       <button class="roomturn r" data-action="home-view" data-n="1" aria-label="Zimmer nach rechts drehen">↻</button>${sel ? (() => {
         const a = HO.below(sel.on ? list.find(r => r.id === sel.on) || sel : sel), left = Math.min(66, Math.max(34, (a[0] + 182) / 364 * 100)), top = Math.min(90, (a[1] + 140) / 334 * 100);
@@ -549,9 +573,9 @@
     return html + `<div class="card"><div class="row roombar"><div class="grow small">${sel ? `<b>${esc(houseName(sel))}</b>` : '<span class="muted">Tippe etwas an oder zieh es an seinen Platz. Zum Wegräumen ziehst du es einfach aus dem Zimmer.</span>'}</div>
         ${sel ? houseSelButtons(sel) : ''}
         <button class="btn small" data-action="home-edit">Fertig</button></div></div>
-      <div class="chips">${Object.entries({ ...HOUSE_CATS, ...LOOK_CATS }).map(([k, n]) => `<button class="chipbtn ${k === houseCat ? 'active' : ''}" data-action="home-cat" data-v="${k}">${n}</button>`).join('')}</div>
+      <div class="chips">${Object.entries({ ...HOUSE_CATS, ...(garden ? { furn: 'Gartensachen' } : LOOK_CATS) }).map(([k, n]) => `<button class="chipbtn ${k === houseCat ? 'active' : ''}" data-action="home-cat" data-v="${k}">${n}</button>`).join('')}</div>
       <div class="card stuff">${looks ? looks : av.length ? av.map(x => `<button class="stuffbtn" data-action="home-add" data-kind="${houseCat}" data-ref="${x.ref}" aria-label="${esc(houseName({ kind: houseCat, ref: x.ref }))} aufstellen">${x.n > 1 ? `<span class="count">×${x.n}</span>` : ''}<span class="pic">${houseIcon(houseCat, x.ref, 44)}</span><span>${esc(houseName({ kind: houseCat, ref: x.ref }))}</span></button>`).join('')
-        : `<div class="muted small">${{ furn: 'Alles aufgestellt. Neue Möbel gibt es im Laden.', plant: 'Keine weitere Pflanze da. Unter „Heute“ kannst du eine wachsen lassen.', item: 'Keine weiteren Fundstücke. Du findest sie beim Erledigen von Quests.', tro: 'Keine weiteren Trophäen. Es gibt sie nach Siegen in der Arena.' }[houseCat]}</div>`}</div>`;
+        : `<div class="muted small">${{ furn: garden ? 'Alles aufgestellt. Gartensachen gibt es im Laden und manchmal nach einer Quest.' : 'Alles aufgestellt. Neue Möbel gibt es im Laden.', plant: 'Keine weitere Pflanze da. Unter „Heute“ kannst du eine wachsen lassen.', item: 'Keine weiteren Fundstücke. Du findest sie beim Erledigen von Quests.', tro: 'Keine weiteren Trophäen. Es gibt sie nach Siegen in der Arena.' }[houseCat]}</div>`}</div>`;
   }
   // Ziehen im Zimmer (nur im Einrichten-Modus, damit man sonst normal scrollen kann)
   function roomPoint(e) {
@@ -694,6 +718,7 @@
   const SHOP_LEVEL = {
     bow: 2, spear: 2, twig: 2, helm: 3, laurel: 3, wizhat: 3, amulet: 3, bracer: 3, horseshoe: 3, sword: 3, crossbow: 4, starwand: 4,
     cloak: 4, chain: 4, scale: 4, axe: 5, grimoire: 5, crown: 6, moonring: 6, tooth: 6, plate: 7,
+    stones: 1, mushrooms: 2, flowerbed: 2, birdbath: 3, gardenlamp: 3, bench: 4, pond: 5, appletree: 6, fountain: 8,
     window: 2, lamp: 2, rug: 3, board: 3, table: 3, mirror: 4, chest: 4, shelf: 5, armchair: 5, bed: 6, desk: 6, aquarium: 7, clock: 8, piano: 9, fireplace: 10,
     'wall-stripes': 1, 'floor-dark': 2, 'wall-leaves': 3, 'wall-flowers': 4, 'floor-checker': 4, 'floor-stones': 5, 'wall-castle': 6, 'floor-moss': 7, 'wall-stars': 8
   };
@@ -1760,7 +1785,11 @@
       });
     });
     if (HO) {
-      html += `<h2 class="section">Möbel</h2>` + shopShelf(byPrice(HO.FURN), () => false, (it, locked) => `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
+      const furnRow = (it, locked) => `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
+          <div class="grow"><b>${it.n}</b> <small class="muted">im Besitz: ${furnCount(it.id)}</small><div class="muted small">${it.d}</div></div>
+          ${locked ? lockTag(it.id) : `<button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="buy-furn" data-id="${it.id}">${it.price} ${coin}</button>`}</div>`;
+      if (HO.GARDEN) html += `<h2 class="section">Garten</h2>` + shopShelf(byPrice(HO.FURN).filter(it => it.garden), () => false, furnRow);
+      html += `<h2 class="section">Möbel</h2>` + shopShelf(byPrice(HO.FURN).filter(it => !it.garden), () => false, (it, locked) => `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
           <div class="grow"><b>${it.n}</b> <small class="muted">im Besitz: ${furnCount(it.id)}</small><div class="muted small">${it.d}</div></div>
           ${locked ? lockTag(it.id) : `<button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="buy-furn" data-id="${it.id}">${it.price} ${coin}</button>`}</div>`);
       html += `<h2 class="section">Tapeten und Böden</h2>` + shopShelf(byPrice(HO.LOOKS).filter(it => it.price), lookOwned, (it, locked) => `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('look', it.id, 50)}</div>
@@ -2487,6 +2516,8 @@
       case 'home-add': houseAdd(t.dataset.kind, t.dataset.ref); break;
       case 'home-turn': houseTurn(); break;
       case 'home-store': houseStore(); break;
+      case 'home-move': houseMove(); break;
+      case 'home-area': houseArea = t.dataset.v === 'garden' ? 'garden' : 'room'; houseSel = ''; render(); break;
       case 'home-hang': houseHang(); break;
       case 'buy-furn': buyFurniture(id); break;
       case 'home-look': pickLook(id); break;
