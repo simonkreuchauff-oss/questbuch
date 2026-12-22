@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v25`.*
+*Stand: Version `questbuch-v26`.*
 
 ## 1. Worum es geht
 
@@ -193,6 +193,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v26:** Automatische Schwierigkeit (Profil → Zusatzfunktionen, ``settings.autoDiff``, standardmäßig aus). Nach dem Erledigen fragt eine überspringbare Leiste „Wie war's?“ (``feel`` -1/0/1 an der Erledigung). ``diffHint`` schlägt eine Stufe höher/tiefer vor, wenn die letzten 2–3 Antworten eindeutig sind, eine Daily in 14 Tagen an weniger als 40 % ihrer Tage erledigt wurde (Ruhetage zählen nicht) oder eine einmalige Quest über 14 Tage offen ist. Nur Vorschlag als Karte auf „Heute“; „Nein“ speichert ``quests.diffAsk`` und ruht 14 Tage. Alte Erledigungen behalten ihre XP.
 - **v25:** Hinweis „Neue Version da“ mit Knopf (``controllerchange`` im Service Worker, beim Zurückkehren in die App ``reg.update()``). Quest-Erinnerungen tragen die Quest-ID: Antippen öffnet „Erledigt?“, auf Android/PC gibt es den Knopf „✓ Erledigt“ direkt in der Mitteilung. Wöchentliche Quests „x-mal pro Woche“ (``perWeek`` 2–7): höchstens einmal am Tag, beim Erreichen des Ziels ``goal: true`` und doppelte XP/Münzen in dieser Erledigung, weitere zählen normal. **Supabase-Funktion neu bereitstellen**, damit Erinnerungen das kennen.
 - **v24:** Anrede im Profil (Weiblich, Männlich, Neutral; `settings.gender` = f/m/n, Standard f). Danach richten sich Titel, Erfolgsnamen, Standardname, Arena-Klassen und die Avatare (männliche Fassungen werden in `icons.js` aus den weiblichen abgeleitet, `MALE`). Helfer `G(f, m, n)` in `app.js`.
 - **v23:** Updates kommen sofort an: Der Offline-Speicher lädt am Browser-Zwischenspeicher vorbei (`cache: 'reload'` beim Installieren, `cache: 'no-cache'` beim Laden). Vorher konnte das iPhone bis zu 10 Minuten (GitHub Pages, `max-age=600`) eine alte Fassung behalten. Die Versionsnummer steht jetzt unten im Profil (gelesen aus dem Namen des Offline-Speichers).

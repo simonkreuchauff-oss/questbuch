@@ -1089,6 +1089,7 @@
       <label class="switch"><input type="checkbox" id="p-drinks" ${drinksOn() ? 'checked' : ''}><span>Trinken eintragen und Pflanzen wachsen lassen</span></label>
       <label class="switch"><input type="checkbox" id="p-pay" ${state.settings.mealPayEnabled ? 'checked' : ''}><span>Mahlzeiten mit ${MEAL_PAY_COST} Münzen ausgleichen können (der Bonus gilt dann trotzdem)</span></label>
       <label class="switch"><input type="checkbox" id="p-meds" ${medsOn() ? 'checked' : ''}><span>XP-Bonus ×${fmtMult(MED_FACTOR)} nach der Einnahme von Medikamenten</span></label>
+      <label class="switch"><input type="checkbox" id="p-autodiff" ${autoDiffOn() ? 'checked' : ''}><span>Schwierigkeit automatisch vorschlagen (fragt nach dem Erledigen kurz „Wie war's?“)</span></label>
       <p class="hint">Alles lässt sich jederzeit ein- und ausschalten. Wenn etwas mal ausfällt, kostet das nichts.</p>
       <label class="field" style="margin-top:14px"><span class="lbl">Mein Tag endet um</span>
         <select id="p-daystart">${DAY_STARTS.map(h => `<option value="${h}" ${dayStart() === h ? 'selected' : ''}>${h ? h + ' Uhr nachts' : 'Mitternacht'}</option>`).join('')}</select></label>
@@ -1259,6 +1260,78 @@
   // „x-mal pro Woche“ (nur wöchentliche Quests): ohne perWeek gilt einmal
   function perWeek(q) { return q.type === 'weekly' && q.perWeek > 1 ? Math.min(7, q.perWeek) : 1; }
   function weekCount(q) { return compsFor(q.id).filter(c => c.week === weekKey()).length; }
+  // -------------------------------------------------------------------
+  //  Automatische Schwierigkeit (Profil → Zusatzfunktionen, standardmäßig aus).
+  //  Grundlage: die kurze Nachfrage nach dem Erledigen (feel: -1 leichter, 0 passte,
+  //  1 schwerer, an der Erledigung gespeichert) und wie oft eine Quest liegen bleibt.
+  //  Die App ändert nie selbst etwas, sie schlägt nur vor. „Nein“ ruht 14 Tage.
+  // -------------------------------------------------------------------
+  const autoDiffOn = () => !!state.settings.autoDiff;
+  const DIFF_ASK_PAUSE = 14 * 86400000;
+  function diffHint(q) {
+    const i = DIFF_ORDER.indexOf(DIFF[q.difficulty] ? q.difficulty : 'easy');
+    const feels = compsFor(q.id).filter(c => typeof c.feel === 'number' && c.difficulty === q.difficulty)
+      .sort((a, b) => b.ts - a.ts).slice(0, 3).map(c => c.feel);
+    let dir = 0, why = '';
+    if (feels.length >= 2) {
+      const avg = feels.reduce((a, b) => a + b, 0) / feels.length;
+      if (avg >= 0.6) { dir = 1; why = 'Du hast sie zuletzt als schwerer empfunden.'; }
+      else if (avg <= -0.6) { dir = -1; why = 'Du hast sie zuletzt als leichter empfunden.'; }
+    }
+    // Liegen geblieben: Daily an weniger als 40 % ihrer Tage in den letzten 14 Tagen erledigt (Ruhetage zählen nicht)
+    if (!dir && q.type === 'daily' && now() - (q.createdAt || now()) > 14 * 86400000) {
+      let dueN = 0, doneN = 0;
+      const doneDays = new Set(compsFor(q.id).map(c => c.date));
+      for (let k = 1; k <= 14; k++) {
+        const d = dayNow(); d.setDate(d.getDate() - k);
+        const key = dateKey(d), rest = state.restDays[key] && !state.restDays[key].deleted;
+        const days = q.weekdays && q.weekdays.length ? q.weekdays : [1, 2, 3, 4, 5, 6, 7];
+        if (rest || !days.includes(weekday(d))) continue;
+        dueN++; if (doneDays.has(key)) doneN++;
+      }
+      if (dueN >= 5 && doneN / dueN < 0.4) { dir = 1; why = 'Sie bleibt oft liegen. Vielleicht kostet sie mehr Kraft, als es aussieht.'; }
+    }
+    // Einmalige Quest, die seit über zwei Wochen offen ist
+    if (!dir && q.type === 'once' && !isDone(q) && now() - (q.createdAt || now()) > 14 * 86400000) {
+      dir = 1; why = 'Sie wartet schon über zwei Wochen. Das spricht dafür, dass sie schwer ist.';
+    }
+    const to = DIFF_ORDER[i + dir];
+    if (!dir || !to) return null;
+    const ask = q.diffAsk;
+    if (ask && ask.to === to && now() - ask.ts < DIFF_ASK_PAUSE) return null; // kürzlich abgelehnt
+    return { to, why };
+  }
+  function diffSuggestionCard() {
+    if (!autoDiffOn()) return '';
+    for (const q of alive('quests')) {
+      const h = diffHint(q);
+      if (!h) continue;
+      return `<div class="card diffsugg"><div class="small muted">💡 Vorschlag</div>
+        <div>„${esc(q.title)}“ auf <b>${diffIcon(h.to)} ${DIFF[h.to].label}</b> stellen?</div>
+        <div class="hint">${esc(h.why)} Es zählt, wie es sich für dich anfühlt.</div>
+        <div class="row" style="gap:8px;margin-top:8px"><button class="btn small" data-action="diff-yes" data-id="${q.id}" data-to="${h.to}">Ja, ändern</button>
+        <button class="btn secondary small" data-action="diff-no" data-id="${q.id}" data-to="${h.to}">Nein, passt so</button></div></div>`;
+    }
+    return '';
+  }
+  // Nach dem Erledigen: kurze, überspringbare Frage, verschwindet nach ein paar Sekunden
+  function askFeel(cid) {
+    if (!autoDiffOn()) return;
+    document.querySelectorAll('.feelbar').forEach(x => x.remove());
+    const bar = document.createElement('div');
+    bar.className = 'updatebar feelbar';
+    bar.innerHTML = '<span>Wie war\'s?</span>' + [[-1, 'leichter'], [0, 'passte'], [1, 'schwerer']]
+      .map(([v, l]) => `<button class="btn secondary small" data-v="${v}">${l}</button>`).join('');
+    bar.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const c = state.completions[cid];
+      if (c && !c.deleted) { put('completions', { ...c, feel: Number(b.dataset.v) }); commit(); }
+      bar.remove();
+    });
+    document.body.appendChild(bar);
+    setTimeout(() => bar.remove(), 9000);
+  }
+
   function isDueToday(q) {
     if (q.type !== 'daily') return true;
     const days = (q.weekdays && q.weekdays.length) ? q.weekdays : [1, 2, 3, 4, 5, 6, 7];
@@ -1346,6 +1419,7 @@
     commit();
     toast(`+${c.xp} XP${mult > 1 ? ' (×' + fmtMult(mult) + ')' : ''} · +${c.coins} 🪙`, pick(PRAISE) + (charOf() ? ' · +1 Kampfmarke' : ''));
     if (events.length) queueEvents(events);
+    setTimeout(() => askFeel(c.id), 700);
   }
 
   function undoQuest(qid) {
@@ -1525,6 +1599,7 @@
     }
 
     html += dayCards();
+    html += diffSuggestionCard();
 
     if (!quests.length) {
       return html + `<div class="card empty"><span class="big">📜</span>Noch keine Quests.<br>Tippe unten auf <b>+</b> und leg deine erste an –<br>gern etwas ganz Kleines.</div>`;
@@ -2245,6 +2320,15 @@
         break;
       }
       case 'edit-quest': if (state.quests[id]) questEditor(state.quests[id]); break;
+      case 'diff-yes': case 'diff-no': {
+        const q = state.quests[id], to = t.dataset.to;
+        if (!q || !DIFF[to]) break;
+        // Bisherige Erledigungen behalten ihre XP, die neue Stufe gilt ab jetzt
+        put('quests', t.dataset.action === 'diff-yes' ? { ...q, difficulty: to } : { ...q, diffAsk: { to, ts: now() } });
+        commit();
+        if (t.dataset.action === 'diff-yes') toast('Geändert', `„${q.title}“ ist jetzt ${DIFF[to].label}.`);
+        break;
+      }
       case 'step': toggleStep(id, t.dataset.step); break;
       case 'rest': toggleRestDay(); break;
       case 'tab': tab = t.dataset.tab; render(); window.scrollTo(0, 0); break;
@@ -2377,6 +2461,7 @@
       commit();
     }
     if (e.target.id === 'p-drinks') setSettings({ drinksEnabled: e.target.checked });
+    if (e.target.id === 'p-autodiff') setSettings({ autoDiff: e.target.checked });
     if (e.target.id && e.target.id.startsWith('pu-')) pushSave();
     if (e.target.id === 'p-daystart') { setSettings({ dayStart: Number(e.target.value) }); lastDay = today(); }
     if (e.target.id === 'import-file') importData(e.target.files[0]);
