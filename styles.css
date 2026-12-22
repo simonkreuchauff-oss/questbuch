@@ -109,6 +109,12 @@ h2.section small { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .q-body { flex: 1; min-width: 0; cursor: pointer; }
 .q-title { font-weight: 600; word-wrap: break-word; }
 .q-notes { font-size: 13px; color: var(--muted); margin-top: 2px; white-space: pre-wrap; }
+.steps { display: grid; gap: 2px; margin: 6px 0 2px; }
+.step { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 4px 0; border: 0; background: none; text-align: left; font-size: 14px; cursor: pointer; }
+.step i { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 2px dashed #8a6a3e; border-radius: 7px; font-style: normal; font-size: 13px; color: transparent; }
+.step span { min-width: 0; overflow-wrap: anywhere; }
+.step.on i { background: var(--ok); border: 2px solid var(--ok); color: #fff; }
+.step.on span { color: var(--muted); text-decoration: line-through; }
 .q-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 5px; font-size: 12px; color: var(--muted); align-items: center; }
 .badge { background: var(--card-2); padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
 .xp { color: var(--primary); font-weight: 700; }
@@ -141,11 +147,11 @@ h2.section small { text-transform: none; letter-spacing: 0; font-weight: 500; }
 /* ---------- Forms ---------- */
 label.field { display: block; margin-bottom: 14px; }
 label.field > .lbl, .lbl { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
-input[type=text], input[type=email], input[type=password], input[type=number], input[type=date], textarea {
+input[type=text], input[type=email], input[type=password], input[type=number], input[type=date], textarea, select {
   width: 100%; padding: 11px 12px; border-radius: 12px; border: 1.5px solid var(--line);
   background: var(--bg); outline: none; font-size: 16px;
 }
-input:focus, textarea:focus { border-color: var(--primary); }
+input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 textarea { resize: vertical; min-height: 64px; }
 .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
@@ -427,10 +433,10 @@ h2.section small { color: var(--cream); opacity: .85; }
 .chip span, .chipbtn { background: #e6cf9c; border: 2px solid var(--ink); color: var(--text); }
 .chip input:checked + span, .chipbtn.active { background: #ffd36a; border-color: var(--ink); box-shadow: 0 2px 0 var(--ink); }
 .chip input:focus-visible + span { outline: 3px solid #b8483e; }
-input[type=text], input[type=email], input[type=password], input[type=number], input[type=date], input[type=time], textarea {
+input[type=text], input[type=email], input[type=password], input[type=number], input[type=date], input[type=time], textarea, select {
   background: #fbf1d9; color: var(--text); border: 2.5px solid var(--ink);
 }
-input:focus, textarea:focus { border-color: #b8483e; box-shadow: none; }
+input:focus, textarea:focus, select:focus { border-color: #b8483e; box-shadow: none; }
 label.field > .lbl, .lbl { color: var(--muted); }
 label.switch input, input[type=range] { accent-color: #b8483e; }
 

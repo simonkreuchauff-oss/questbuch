@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v11`.*
+*Stand: Version `questbuch-v12`.*
 
 ## 1. Worum es geht
 
@@ -80,11 +80,12 @@ Alles liegt in `state` (lokal in `localStorage`, Schlüssel `questbuch.state.v1`
 state = {
   settings: { name, avatar, updatedAt,
               medEnabled, mealsEnabled (Standard an), mealPayEnabled (Standard aus),
+              dayStart (Stunde, zu der der neue Tag beginnt: 0|2|3|4|5, Standard 0),
               char: { cls: krieger|jaeger|schurke|magier, alloc: {sta,agi,int,str} },
               charImg (Data-URL, JPEG 192 px), pet (Gegenstands-ID), petAlloc: { [petId]: alloc },
               petImg: { [petId]: Data-URL, JPEG 160 px }, equip: { weapon, head, chest, trinket },
               potion (gewählter Trank), arenaSince (Zeitstempel) },
-  quests, completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
+  quests (optional steps: [{ id, text, doneFor }]), completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
   meals:   { [YYYY-MM-DD-slot]: { date, slot: breakfast|lunch|dinner, ts, paid?, cost? } },
   meds:    { [id]: { ts } },
   lists:   { [id]: { date, kind: need|should|want, text, done, createdAt } },
@@ -107,6 +108,8 @@ state = {
 - **Level:** Level 2 braucht 75 XP, jede weitere Stufe 25 XP mehr. Jeder Aufstieg bringt einen garantierten Gegenstand (mindestens selten). Erfolge geben +10 Münzen.
 - **Serie:** Tage mit mindestens einer erledigten Quest oder einem Ruhetag.
 - **XP-Bonus:** Nach eingetragener Einnahme gilt 24 Stunden lang **×1,2 auf XP** (nicht auf Münzen). Der Faktor wird in der Erledigung gespeichert (`xp`, `mult`). Anzeige im Banner und an den Quests.
+- **Kleine Schritte:** bis zu 8 je Quest, reine Merkhilfe ohne eigene XP. Ein Haken gilt für den Zeitraum in `doneFor` (Tag, Wochenbeginn oder `once`), bei Dailies und Weeklies ist er danach von selbst wieder offen. Die Quest lässt sich auch ohne alle Schritte abhaken.
+- **Tageswechsel:** Standard Mitternacht, im Profil bis 5 Uhr verschiebbar. Alles Tagesbezogene nutzt `today()`, `weekKey()` und `weekday()`, nie direkt `new Date()`.
 - **Tagesplan:** drei Checklisten (Need-to-do, Should-do, Wanna-do), höchstens 3 Einträge je Liste, jeder Tag beginnt leer, keine XP. Beim Öffnen ohne Einträge erscheint ein freundlicher Hinweis. Es gibt keine Push-Erinnerung.
 - **Mahlzeiten:** drei Punkte pro Tag (Frühstück, Mittag, Abend). Jede Mahlzeit gibt Charakter und Begleiter **+10 % Lebenspunkte** im Kampf. Hunger ist **nur eine Anzeige** (satt unter 3 h, zufrieden unter 5 h, sonst hungrig, nachts 22–6 Uhr „ruht sich aus“) ohne Wirkung auf Werte. Optional: Mahlzeit mit 25 Münzen ausgleichen (Standard aus).
 - **Kampfmarken:** Jede erledigte Quest gibt eine, jeder Kampf kostet eine (Zählung ab `arenaSince`). Ohne Marke ist „Kämpfen“ gesperrt. Es gibt keinen Timer.
@@ -142,7 +145,7 @@ state = {
 - Eigene Bilder (per Bildgenerator) für Ausrüstung, Tränke, Avatare, Fundstücke; die App zeigt ein Bild, wenn es da ist, sonst die Zeichnung
 - Ausrüstung für den Begleiter
 - Mehr Monster, Ebenen oder Bosse, Beute-Feinschliff, Balance nach echtem Spielen
-- Wochenrückblick, Teilaufgaben, Wochen-Quests „x-mal pro Woche“
+- Wochenrückblick, Wochen-Quests „x-mal pro Woche“
 - Push-Erinnerungen (iOS ab 16.4 nur für installierte Web-Apps, braucht Supabase-Funktion)
 - Stimmungs-Check-in: nur in Absprache mit der Nutzerin
 - Wenn die Datenmenge stark wächst: alte Erledigungen zusammenfassen
@@ -159,6 +162,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v12:** Kleine Schritte in Quests; einstellbarer Tageswechsel.
 - **v11:** Supabase-Bibliothek fest eingebunden (`lib/`) statt von jsdelivr; „Passwort ändern“ im Profil; README mit Anleitung für neue Leute.
 - **v10:** Schriften und Monsterbilder in die richtigen Ordner verschoben (`fonts/`, `images/monsters/`). Sie wurden vorher nicht gefunden, dadurch ließ sich auch der Offline-Speicher von v9 nicht installieren.
 - **v9:** Laden mit Ausrüstung (19 Teile) und Tränken statt Real-Life-Belohnungen (diese bleiben optional im Laden); Kampfmarken statt Pause; Beute nach Siegen; Monsterbilder als WebP.

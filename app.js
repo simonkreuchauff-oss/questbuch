@@ -150,13 +150,21 @@
   const pad = (n) => String(n).padStart(2, '0');
   const dateKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const parseKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
-  const weekday = (d = new Date()) => ((d.getDay() + 6) % 7) + 1; // 1 = Mo … 7 = So
-  const weekKey = (d = new Date()) => {
+  // Der Tag kann später als um Mitternacht enden (Profil → Zusatzfunktionen)
+  const DAY_STARTS = [0, 2, 3, 4, 5];
+  const dayStart = () => DAY_STARTS.includes(state.settings.dayStart) ? state.settings.dayStart : 0;
+  const dayNow = () => {
+    const d = new Date();
+    if (d.getHours() < dayStart()) d.setDate(d.getDate() - 1);
+    return d;
+  };
+  const weekday = (d = dayNow()) => ((d.getDay() + 6) % 7) + 1; // 1 = Mo … 7 = So
+  const weekKey = (d = dayNow()) => {
     const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
     x.setDate(x.getDate() - (weekday(x) - 1));
     return dateKey(x);
   };
-  const today = () => dateKey();
+  const today = () => dateKey(dayNow());
   const dayDiff = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
   const fmtDate = (k) => parseKey(k).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
   const fmtTs = (ts) => new Date(ts).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -690,7 +698,10 @@
       <label class="switch"><input type="checkbox" id="p-meals" ${mealsOn() ? 'checked' : ''}><span>Mahlzeiten-Punkte auf „Heute“</span></label>
       <label class="switch"><input type="checkbox" id="p-pay" ${state.settings.mealPayEnabled ? 'checked' : ''}><span>Mahlzeiten mit ${MEAL_PAY_COST} Münzen ausgleichen können (der Bonus gilt dann trotzdem)</span></label>
       <label class="switch"><input type="checkbox" id="p-meds" ${medsOn() ? 'checked' : ''}><span>XP-Bonus ×${fmtMult(MED_FACTOR)} nach der Einnahme von Medikamenten</span></label>
-      <p class="hint">Beides lässt sich jederzeit ein- und ausschalten. Wenn etwas mal ausfällt, kostet das nichts.</p></div>`;
+      <p class="hint">Alles lässt sich jederzeit ein- und ausschalten. Wenn etwas mal ausfällt, kostet das nichts.</p>
+      <label class="field" style="margin-top:14px"><span class="lbl">Mein Tag endet um</span>
+        <select id="p-daystart">${DAY_STARTS.map(h => `<option value="${h}" ${dayStart() === h ? 'selected' : ''}>${h ? h + ' Uhr nachts' : 'Mitternacht'}</option>`).join('')}</select></label>
+      <p class="hint">Was du davor abhakst, zählt noch zum Tag davor. Praktisch, wenn es abends mal später wird.</p></div>`;
   }
 
   // -------------------------------------------------------------------
@@ -727,7 +738,7 @@
   function streaks() {
     const days = activeDays();
     let cur = 0;
-    const d = new Date();
+    const d = dayNow();
     if (!days.has(dateKey(d))) d.setDate(d.getDate() - 1); // heute zählt erst, wenn etwas passiert ist
     while (days.has(dateKey(d))) { cur++; d.setDate(d.getDate() - 1); }
     let best = 0, run = 0, prev = null;
@@ -772,6 +783,29 @@
     const days = (q.weekdays && q.weekdays.length) ? q.weekdays : [1, 2, 3, 4, 5, 6, 7];
     return days.includes(weekday());
   }
+  // Kleine Schritte: Merkhilfe in der Quest, ohne eigene XP. Ein Haken gilt für
+  // den Zeitraum in doneFor (Tag, Woche oder einmalig) und ist danach wieder offen.
+  const STEP_MAX = 8;
+  const stepsOf = (q) => Array.isArray(q.steps) ? q.steps : [];
+  const stepPeriod = (q) => q.type === 'daily' ? today() : q.type === 'weekly' ? weekKey() : 'once';
+  const stepDone = (q, s) => s.doneFor === stepPeriod(q);
+  function toggleStep(qid, sid) {
+    const q = state.quests[qid];
+    if (!q || q.deleted || !stepsOf(q).some(s => s.id === sid)) return;
+    const steps = stepsOf(q).map(s => s.id === sid ? { ...s, doneFor: stepDone(q, s) ? '' : stepPeriod(q) } : s);
+    const next = put('quests', { ...q, steps });
+    commit();
+    if (steps.find(s => s.id === sid).doneFor && steps.every(s => stepDone(next, s))) toast('Alle Schritte geschafft ✨', 'Jetzt kannst du die Quest abhaken.');
+  }
+  // Text (ein Schritt pro Zeile) → Schritte; unveränderte Zeilen behalten ihren Haken
+  function parseSteps(text, old) {
+    const rest = [...old];
+    return text.split('\n').map(l => l.trim().slice(0, 80)).filter(Boolean).slice(0, STEP_MAX).map(l => {
+      const i = rest.findIndex(s => s.text === l);
+      return i >= 0 ? rest.splice(i, 1)[0] : { id: uid(), text: l, doneFor: '' };
+    });
+  }
+
   function rollItem(weights) {
     const total = Object.values(weights).reduce((a, b) => a + b, 0);
     let r = Math.random() * total, rarity = 'common';
@@ -930,6 +964,7 @@
         const wd = (q.weekdays && q.weekdays.length && q.weekdays.length < 7) ? q.weekdays.map(i => WEEKDAYS[i - 1]).join(' ') : 'jeden Tag';
         extra = `<span class="badge">🔁 ${wd}</span>`;
       } else if (q.type === 'weekly') extra = '<span class="badge">📅 1× pro Woche</span>';
+      if (stepsOf(q).length) extra += `<span class="badge">👣 ${stepsOf(q).length} ${stepsOf(q).length === 1 ? 'Schritt' : 'Schritte'}</span>`;
     }
     if (q.type === 'once' && q.due && !done) {
       const diff = dayDiff(today(), q.due);
@@ -942,6 +977,10 @@
         <div class="q-body" data-action="edit-quest" data-id="${q.id}">
           <div class="q-title">${esc(q.title)}</div>
           ${q.notes && !opts.manage ? `<div class="q-notes">${esc(q.notes)}</div>` : ''}
+          ${!opts.manage && !done && stepsOf(q).length ? `<div class="steps">${stepsOf(q).map(s => {
+            const on = stepDone(q, s);
+            return `<button class="step ${on ? 'on' : ''}" role="checkbox" aria-checked="${on}" data-action="step" data-id="${q.id}" data-step="${esc(s.id)}"><i aria-hidden="true">✓</i><span>${esc(s.text)}</span></button>`;
+          }).join('')}</div>` : ''}
           <div class="q-meta">
             <span class="badge">${srcIcon(q.source)} ${s.label}</span>
             <span class="badge">${diffIcon(DIFF[q.difficulty] ? q.difficulty : 'easy')} ${d.label}</span>
@@ -956,7 +995,7 @@
     const h = new Date().getHours();
     const g = h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 17 ? 'Hallo' : h < 22 ? 'Guten Abend' : 'Gute Nacht';
     const n = state.settings.name ? `, ${esc(state.settings.name)}` : '';
-    const d = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    const d = dayNow().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
     return `<div class="greeting"><h1>${g}${n}</h1><p>${d}</p></div>`;
   }
 
@@ -1258,6 +1297,9 @@
           <input type="text" name="title" value="${esc(q.title)}" required maxlength="120" placeholder="z. B. 10 Minuten spazieren gehen"></label>
         <label class="field"><span class="lbl">Notiz (optional)</span>
           <textarea name="notes" maxlength="1000" placeholder="Details, Hinweise der Therapeutin …">${esc(q.notes)}</textarea></label>
+        <label class="field"><span class="lbl">Kleine Schritte (optional)</span>
+          <textarea name="steps" rows="3" placeholder="Ein Schritt pro Zeile, z. B.&#10;Schuhe anziehen&#10;Vor die Tür gehen">${esc(stepsOf(q).map(s => s.text).join('\n'))}</textarea>
+          <span class="hint">Bis zu ${STEP_MAX}. Sie helfen beim Anfangen. Abhaken kannst du die Quest auch ohne alle Schritte.</span></label>
         <div class="field"><span class="lbl">Woher kommt die Quest?</span>
           <div class="chips">${radio('source', Object.entries(SOURCES).map(([k, v]) => [k, `${srcIcon(k)} ${v.label}`]), q.source)}</div></div>
         <div class="field" style="margin-top:14px"><span class="lbl">Wie anstrengend fühlt es sich an?</span>
@@ -1302,6 +1344,7 @@
         const rec = {
           ...(isNew ? { id: uid(), createdAt: now() } : state.quests[q.id]),
           title, notes: String(fd.get('notes') || '').trim(),
+          steps: parseSteps(String(fd.get('steps') || ''), isNew ? [] : stepsOf(state.quests[q.id])),
           source: fd.get('source'), difficulty: fd.get('difficulty'), type: fd.get('type'),
           weekdays, due: fd.get('type') === 'once' ? (fd.get('due') || '') : ''
         };
@@ -1436,6 +1479,7 @@
         break;
       }
       case 'edit-quest': if (state.quests[id]) questEditor(state.quests[id]); break;
+      case 'step': toggleStep(id, t.dataset.step); break;
       case 'rest': toggleRestDay(); break;
       case 'tab': tab = t.dataset.tab; render(); window.scrollTo(0, 0); break;
       case 'filter': questFilter = t.dataset.f; render(); break;
@@ -1525,6 +1569,7 @@
       state.settings = { ...state.settings, [key]: e.target.checked, updatedAt: now() };
       commit();
     }
+    if (e.target.id === 'p-daystart') { setSettings({ dayStart: Number(e.target.value) }); lastDay = today(); }
     if (e.target.id === 'import-file') importData(e.target.files[0]);
   });
 
