@@ -477,8 +477,32 @@
     saveShown(HO.turn(r));
     commit();
   }
-  function houseStore() {
-    const list = housePlaced(), r = list.find(x => x.id === houseSel);
+  // An die Decke hängen oder wieder abnehmen (Windspiel, Laterne, Schmetterling, Sternenstaub, Wimpelkette)
+  function houseHang() {
+    const list = houseShown(), r = list.find(x => x.id === houseSel);
+    if (!r || !HO.canHang(r)) return;
+    const { hang, on, slot, ...o } = r;
+    if (hang) { // abnehmen: Kleines landet darunter auf dem Boden, die Wimpelkette an der nächsten Wand
+      const a = HO.anchor(r);
+      saveShown(r.kind === 'furn' ? HO.place(o, a[0], a[1]) : o);
+    } else if (r.kind === 'furn') { // von der Wand mitten unter die Decke
+      const w = window.qbRaw('furn', r.ref).du;
+      saveShown({ ...o, hang: 1, dir: o.dir % 2, ...(o.dir % 2 ? { u: 3.5, v: (7 - w) / 2 } : { u: (7 - w) / 2, v: 3.5 }) });
+    } else {
+      const spot = on ? HO.freeSpot(list.filter(x => x.id !== r.id)) : o;
+      saveShown({ ...o, u: spot.u, v: spot.v, hang: 1 });
+    }
+    commit();
+  }
+  // Knöpfe für das ausgewählte Stück (unter dem Zimmer und direkt daneben)
+  function houseSelButtons(sel) {
+    const pet = sel.kind === 'item' && sel.ref === currentPet();
+    return (sel.kind === 'furn' ? '<button class="btn small secondary" data-action="home-turn">Drehen</button>' : '') +
+      (HO.canHang(sel) ? `<button class="btn small secondary" data-action="home-hang">${sel.hang ? 'Abnehmen' : 'Aufhängen'}</button>` : '') +
+      (pet ? '' : '<button class="btn small secondary" data-action="home-store">Wegräumen</button>');
+  }
+  function houseStore(id) {
+    const list = housePlaced(), r = list.find(x => x.id === (id || houseSel));
     if (!r) return;
     if (!state.house[r.id]) saveSpot(r);
     list.filter(x => x.id === r.id || x.on === r.id).forEach(x => remove('house', x.id));
@@ -490,7 +514,10 @@
     const list = houseShown(), sel = houseEdit && list.find(r => r.id === houseSel);
     let html = `<div class="room ${houseEdit ? 'edit' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)), houseView, { wall: lookNow('wall').slice(5), floor: lookNow('floor').slice(6), asleep: petAsleep(), tap: !houseEdit })}
       <button class="roomturn l" data-action="home-view" data-n="3" aria-label="Zimmer nach links drehen">↺</button>
-      <button class="roomturn r" data-action="home-view" data-n="1" aria-label="Zimmer nach rechts drehen">↻</button></div>`;
+      <button class="roomturn r" data-action="home-view" data-n="1" aria-label="Zimmer nach rechts drehen">↻</button>${sel ? (() => {
+        const a = HO.below(sel.on ? list.find(r => r.id === sel.on) || sel : sel), left = Math.min(66, Math.max(34, (a[0] + 182) / 364 * 100)), top = Math.min(90, (a[1] + 140) / 334 * 100);
+        return `<div class="roomsel" style="left:${left}%;top:${top}%">${houseSelButtons(sel)}</div>`;
+      })() : ''}</div>`;
     if (!houseEdit) {
       return html + `<div class="center"><button class="btn" data-action="home-edit">Einrichten</button></div>
         <p class="hint center">Tippe deinen Gefährten ruhig mal an. Möbel, Tapeten und Böden gibt es im Laden, Möbel manchmal auch nach einer Quest.</p>`;
@@ -500,8 +527,8 @@
       const on = lookNow(houseCat) === x.id, own = lookOwned(x.id);
       return `<button class="stuffbtn${on ? ' on' : ''}" data-action="home-look" data-id="${x.id}" aria-pressed="${on}" aria-label="${esc(x.n)}${own ? '' : `, ${x.price} Münzen, ab Level ${shopLevel(x.id)}`}">${own ? '' : `<span class="count">${playerLevel() < shopLevel(x.id) ? `ab Lv. ${shopLevel(x.id)}` : `${x.price} 🪙`}</span>`}<span class="pic">${ico('look', x.id, 54)}</span><span>${esc(x.n)}</span></button>`;
     }).join('');
-    return html + `<div class="card"><div class="row roombar"><div class="grow small">${sel ? `<b>${esc(houseName(sel))}</b>` : '<span class="muted">Tippe etwas an oder zieh es an seinen Platz.</span>'}</div>
-        ${sel ? `${sel.kind === 'furn' ? '<button class="btn small secondary" data-action="home-turn">Drehen</button>' : ''}${sel.kind === 'item' && sel.ref === currentPet() ? '' : '<button class="btn small secondary" data-action="home-store">Wegräumen</button>'}` : ''}
+    return html + `<div class="card"><div class="row roombar"><div class="grow small">${sel ? `<b>${esc(houseName(sel))}</b>` : '<span class="muted">Tippe etwas an oder zieh es an seinen Platz. Zum Wegräumen ziehst du es einfach aus dem Zimmer.</span>'}</div>
+        ${sel ? houseSelButtons(sel) : ''}
         <button class="btn small" data-action="home-edit">Fertig</button></div></div>
       <div class="chips">${Object.entries({ ...HOUSE_CATS, ...LOOK_CATS }).map(([k, n]) => `<button class="chipbtn ${k === houseCat ? 'active' : ''}" data-action="home-cat" data-v="${k}">${n}</button>`).join('')}</div>
       <div class="card stuff">${looks ? looks : av.length ? av.map(x => `<button class="stuffbtn" data-action="home-add" data-kind="${houseCat}" data-ref="${x.ref}" aria-label="${esc(houseName({ kind: houseCat, ref: x.ref }))} aufstellen">${x.n > 1 ? `<span class="count">×${x.n}</span>` : ''}<span class="pic">${houseIcon(houseCat, x.ref, 44)}</span><span>${esc(houseName({ kind: houseCat, ref: x.ref }))}</span></button>`).join('')
@@ -532,7 +559,11 @@
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
     if (!d.moved) { d.moved = true; $('#room').appendChild(d.g); d.g.classList.add('drag'); }
     const x = d.a[0] + dx, y = d.a[1] + dy;
-    const s = d.r.kind === 'furn' ? null : HO.nearSlot(d.list, d.r, x, y);
+    // Aus dem Zimmer gezogen: beim Loslassen wird es weggeräumt (der aktuelle Gefährte bleibt immer da)
+    const box = $('#room').getBoundingClientRect();
+    d.out = !(d.r.kind === 'item' && d.r.ref === currentPet()) && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
+    d.g.classList.toggle('out', d.out);
+    const s = d.r.kind === 'furn' || d.r.hang ? null : HO.nearSlot(d.list, d.r, x, y);
     d.next = s ? { ...d.r, on: s.on, slot: s.slot } : HO.place(d.r, x, y);
     const q = s ? [s.x, s.y] : HO.anchor(d.next);
     d.g.setAttribute('transform', `translate(${q[0]} ${q[1]})`);
@@ -543,7 +574,8 @@
     if (!d || e.pointerId !== d.id) return;
     houseDrag = null;
     houseSel = d.r.id;
-    if (d.moved && e.type === 'pointerup') { saveShown(d.next); commit(); } else render();
+    if (d.moved && d.out && e.type === 'pointerup') { houseStore(d.r.id); toast(`${houseName(d.r)} weggeräumt`, 'Du findest es unten in der Liste.'); }
+    else if (d.moved && e.type === 'pointerup') { saveShown(d.next); commit(); } else render();
   };
   document.addEventListener('pointerup', endDrag);
   document.addEventListener('pointercancel', endDrag);
@@ -1045,6 +1077,93 @@
   }
 
   // -------------------------------------------------------------------
+  //  Erinnerungen per Push. Gesendet wird von der Supabase-Funktion „erinnerungen“
+  //  (Ordner supabase/), die alle 5 Minuten schaut, was dran ist. Die Uhrzeiten
+  //  liegen in settings.push und gelten für alle Geräte, ob ein Gerät etwas
+  //  bekommt, entscheidet es selbst (Tabelle push_subs). An Ruhetagen bleibt es still.
+  // -------------------------------------------------------------------
+  const PUSH_KEY = CFG.vapidPublicKey || '';
+  const PUSH_DEFAULT = { morningOn: false, morning: '08:30', dailiesOn: false, dailies: '18:00', drinkOn: false, drinkEvery: 2, drinkFrom: '09:00', drinkTo: '20:00' };
+  const pushCfg = () => ({ ...PUSH_DEFAULT, ...(state.settings.push || {}) });
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin'; } catch { return 'Europe/Berlin'; } };
+  let pushDevice = null; // ist dieses Gerät angemeldet? null = noch nicht geprüft
+  let pushBusy = false;
+  const b64uToBytes = (s) => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+  async function pushSub() {
+    const reg = await navigator.serviceWorker.getRegistration();
+    return reg ? reg.pushManager.getSubscription() : null;
+  }
+  async function pushCheck() {
+    if (!pushSupported()) { pushDevice = false; return; }
+    try { pushDevice = !!(await pushSub()); } catch { pushDevice = false; }
+    if (tab === 'profile' && !modalOpen) render();
+  }
+  async function pushOn() {
+    if (!sync.client || !sync.session) { toast('Erst anmelden', 'Erinnerungen brauchen die Anmeldung unter „Synchronisation“.'); return; }
+    if (pushBusy) return;
+    pushBusy = true;
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { toast('Keine Erlaubnis', 'Du kannst Mitteilungen in den Einstellungen des Geräts erlauben.'); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(PUSH_KEY) });
+      const j = sub.toJSON();
+      const { error } = await sync.client.from('push_subs').upsert({ endpoint: j.endpoint, user_id: sync.session.user.id, p256dh: j.keys.p256dh, auth: j.keys.auth, updated_at: new Date().toISOString() }, { onConflict: 'endpoint' });
+      if (error) throw error;
+      pushDevice = true;
+      setSettings({ push: { ...pushCfg(), tz: pushTz() } });
+      toast('Erinnerungen sind an 🔔', 'Stell unten ein, woran du erinnert werden möchtest.');
+    } catch (err) {
+      console.error(err);
+      toast('Hat nicht geklappt', 'Bist du online? Versuch es gleich noch einmal.');
+    } finally { pushBusy = false; render(); }
+  }
+  async function pushOff(quiet) {
+    try {
+      const sub = await pushSub();
+      if (sub) {
+        if (sync.client && sync.session) await sync.client.from('push_subs').delete().eq('endpoint', sub.endpoint);
+        await sub.unsubscribe();
+      }
+      pushDevice = false;
+      if (!quiet) { toast('Erinnerungen auf diesem Gerät aus'); render(); }
+    } catch (err) { console.error(err); if (!quiet) toast('Hat nicht geklappt', 'Versuch es gleich noch einmal.'); }
+  }
+  async function pushTest() {
+    if (!sync.client || !sync.session) return;
+    const { data, error } = await sync.client.functions.invoke('erinnerungen', { body: { test: true } });
+    if (error || !data || !data.sent) toast('Test nicht angekommen', 'Ist die Supabase-Funktion schon eingerichtet? Siehe PUSH-EINRICHTUNG.md.');
+    else toast('Test gesendet', 'Gleich sollte eine Mitteilung erscheinen.');
+  }
+  function pushCard() {
+    if (!SYNC_ENABLED) return '';
+    let html = `<h2 class="section">Erinnerungen</h2><div class="card">`;
+    if (!PUSH_KEY) return html + `<p class="small muted" style="margin:0">Noch nicht eingerichtet. Die Schritte stehen in <code>PUSH-EINRICHTUNG.md</code>.</p></div>`;
+    if (!pushSupported()) return html + `<p class="small muted" style="margin:0">Dieses Gerät kann hier keine Mitteilungen empfangen. Auf dem iPhone und iPad geht es, wenn das Questbuch über <b>Teilen → Zum Home-Bildschirm</b> installiert ist und von dort geöffnet wird (ab iOS 16.4).</p></div>`;
+    const c = pushCfg(), t = (id, v) => `<input type="time" id="${id}" value="${esc(v)}" class="timein">`;
+    html += pushDevice
+      ? `<div class="row" style="gap:8px; flex-wrap:wrap"><div class="grow small">🔔 Auf diesem Gerät an</div>
+          <button class="btn secondary small" data-action="push-test">Test senden</button><button class="btn secondary small" data-action="push-off">Ausschalten</button></div>`
+      : `<p class="small" style="margin-top:0">Sanfte Erinnerungen, wenn du magst. Jedes Gerät entscheidet selbst, ob es welche bekommt.</p>
+          <button class="btn small" data-action="push-on" ${sync.session ? '' : 'disabled'}>Auf diesem Gerät einschalten</button>${sync.session ? '' : '<p class="hint">Dafür musst du unten unter „Synchronisation“ angemeldet sein.</p>'}`;
+    html += `<div class="pushopts">
+      <label class="switch"><input type="checkbox" id="pu-morningOn" ${c.morningOn ? 'checked' : ''}><span>Morgengruß für den Tagesplan um ${t('pu-morning', c.morning)}</span></label>
+      <label class="switch"><input type="checkbox" id="pu-dailiesOn" ${c.dailiesOn ? 'checked' : ''}><span>Offene Dailies um ${t('pu-dailies', c.dailies)}</span></label>
+      ${drinksOn() ? `<label class="switch"><input type="checkbox" id="pu-drinkOn" ${c.drinkOn ? 'checked' : ''}><span>Ans Trinken erinnern, alle <select id="pu-drinkEvery">${[2, 3].map(h => `<option value="${h}" ${c.drinkEvery === h ? 'selected' : ''}>${h}</option>`).join('')}</select> Stunden von ${t('pu-drinkFrom', c.drinkFrom)} bis ${t('pu-drinkTo', c.drinkTo)}</span></label>` : ''}
+      <p class="hint">Uhrzeiten für einzelne Quests stellst du in der Quest ein. Erinnert wird nur an Offenes, an Ruhetagen bleibt es ganz still. Gilt für alle Geräte, auf denen Erinnerungen an sind.</p></div></div>`;
+    return html;
+  }
+  function pushSave() {
+    const v = (id) => { const el = $('#' + id); return el ? (el.type === 'checkbox' ? el.checked : el.value) : undefined; };
+    const c = pushCfg(), n = { ...c, tz: pushTz() };
+    ['morningOn', 'dailiesOn', 'drinkOn'].forEach(k => { const x = v('pu-' + k); if (x !== undefined) n[k] = x; });
+    ['morning', 'dailies', 'drinkFrom', 'drinkTo'].forEach(k => { const x = v('pu-' + k); if (x) n[k] = x; });
+    const ev = v('pu-drinkEvery'); if (ev) n.drinkEvery = Number(ev);
+    setSettings({ push: n });
+  }
+
+  // -------------------------------------------------------------------
   //  Abgeleitete Werte: Erfahrung, Level, Münzen, Serien
   // -------------------------------------------------------------------
   function totals() {
@@ -1316,6 +1435,7 @@
         const wd = (q.weekdays && q.weekdays.length && q.weekdays.length < 7) ? q.weekdays.map(i => WEEKDAYS[i - 1]).join(' ') : 'jeden Tag';
         extra = `<span class="badge">🔁 ${wd}</span>`;
       } else if (q.type === 'weekly') extra = '<span class="badge">📅 1× pro Woche</span>';
+      if (q.remind && q.remind.time) extra += `<span class="badge">🔔 ${q.type === 'weekly' ? WEEKDAYS[(q.remind.day || 1) - 1] + ' ' : q.type === 'once' && q.remind.date ? fmtDate(q.remind.date) + ', ' : ''}${esc(q.remind.time)}</span>`;
       if (stepsOf(q).length) extra += `<span class="badge">👣 ${stepsOf(q).length} ${stepsOf(q).length === 1 ? 'Schritt' : 'Schritte'}</span>`;
     }
     if (q.type === 'once' && q.due && !done) {
@@ -1531,6 +1651,7 @@
       </div>
       ${aboutCards()}
       ${optionsCard()}
+      ${pushCard()}
       <h2 class="section">Statistik</h2>
       <div class="stats">
         <div class="stat"><b>${s.total}</b><span>Quests erledigt</span></div>
@@ -1850,6 +1971,7 @@
     const radio = (name, entries, val) => entries.map(([k, l]) =>
       `<label class="chip"><input type="radio" name="${name}" value="${k}" ${val === k ? 'checked' : ''}><span>${l}</span></label>`).join('');
     const wd = q.weekdays && q.weekdays.length ? q.weekdays : [1, 2, 3, 4, 5, 6, 7];
+    const rm = q.remind || {};
     openModal(`
       <h3>${isNew ? 'Neue Quest' : 'Quest bearbeiten'}</h3>
       <form id="quest-form">
@@ -1871,6 +1993,15 @@
           <div class="chips">${WEEKDAYS.map((l, i) => `<label class="chip"><input type="checkbox" name="wd" value="${i + 1}" ${wd.includes(i + 1) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
         <label class="field" id="f-due" style="margin-top:14px"><span class="lbl">Geplant für (optional)</span>
           <input type="date" name="due" value="${esc(q.due || '')}"></label>
+        <div class="field" style="margin-top:14px"><span class="lbl">🔔 Erinnerung (optional)</span>
+          <div class="row remindrow">
+            <select name="r-day" id="f-rday">${WEEKDAYS.map((l, i) => `<option value="${i + 1}" ${(rm.day || 1) === i + 1 ? 'selected' : ''}>${l}</option>`).join('')}</select>
+            <input type="date" name="r-date" id="f-rdate" value="${esc(rm.date || '')}">
+            <input type="time" name="r-time" value="${esc(rm.time || '')}">
+            ${rm.time ? '<button type="button" class="linkbtn small" data-m="r-clear">keine</button>' : ''}
+          </div>
+          <label class="switch"><input type="checkbox" name="r-hide" ${rm.hide ? 'checked' : ''}><span>Titel in der Mitteilung verbergen</span></label>
+          <span class="hint">Kommt nur, solange die Quest offen ist, und auf Geräten, auf denen Erinnerungen an sind (Profil).</span></div>
         <div class="actions">
           <button type="button" class="btn secondary" data-m="cancel">Abbrechen</button>
           <button type="submit" class="btn">Speichern</button>
@@ -1882,7 +2013,11 @@
         const t = form.type.value;
         el.querySelector('#f-weekdays').style.display = t === 'daily' ? '' : 'none';
         el.querySelector('#f-due').style.display = t === 'once' ? '' : 'none';
+        el.querySelector('#f-rday').style.display = t === 'weekly' ? '' : 'none';
+        el.querySelector('#f-rdate').style.display = t === 'once' ? '' : 'none';
       };
+      const clr = el.querySelector('[data-m=r-clear]');
+      if (clr) clr.onclick = () => { form['r-time'].value = ''; clr.remove(); };
       form.querySelectorAll('input[name=type]').forEach(i => i.addEventListener('change', toggleFields));
       toggleFields();
       if (isNew) setTimeout(() => form.title.focus(), 250);
@@ -1908,6 +2043,10 @@
           source: fd.get('source'), difficulty: fd.get('difficulty'), type: fd.get('type'),
           weekdays, due: fd.get('type') === 'once' ? (fd.get('due') || '') : ''
         };
+        // Erinnerung: Dailies an ihren Tagen, Weeklies an einem Wochentag, Einmaliges an einem Datum
+        const rt = String(fd.get('r-time') || ''), type = fd.get('type');
+        if (rt) rec.remind = { time: rt, hide: !!fd.get('r-hide'), ...(type === 'weekly' ? { day: Number(fd.get('r-day')) || 1 } : {}), ...(type === 'once' ? { date: fd.get('r-date') || rec.due || today() } : {}) };
+        else delete rec.remind;
         put('quests', rec);
         closeModal(); commit();
         toast(isNew ? 'Quest angelegt 📜' : 'Gespeichert');
@@ -2135,6 +2274,7 @@
       case 'home-add': houseAdd(t.dataset.kind, t.dataset.ref); break;
       case 'home-turn': houseTurn(); break;
       case 'home-store': houseStore(); break;
+      case 'home-hang': houseHang(); break;
       case 'buy-furn': buyFurniture(id); break;
       case 'home-look': pickLook(id); break;
       case 'pet-tap': petTap(t); break;
@@ -2145,6 +2285,9 @@
       case 'sync-now': syncNow(); break;
       case 'password': passwordDialog(); break;
       case 'forgot': forgotDialog(); break;
+      case 'push-on': pushOn(); break;
+      case 'push-off': pushOff(); break;
+      case 'push-test': pushTest(); break;
       case 'logout': confirmDialog('Auf diesem Gerät abmelden? Deine Einträge sind nach dem nächsten Anmelden wieder da.', 'Abmelden', logout); break;
     }
   });
@@ -2168,6 +2311,7 @@
       commit();
     }
     if (e.target.id === 'p-drinks') setSettings({ drinksEnabled: e.target.checked });
+    if (e.target.id && e.target.id.startsWith('pu-')) pushSave();
     if (e.target.id === 'p-daystart') { setSettings({ dayStart: Number(e.target.value) }); lastDay = today(); }
     if (e.target.id === 'import-file') importData(e.target.files[0]);
   });
@@ -2349,6 +2493,7 @@
     });
   }
   async function logout() {
+    if (pushDevice) await pushOff(true); // ein abgemeldetes Gerät bekommt keine Erinnerungen mehr
     const { error } = await sync.client.auth.signOut({ scope: 'local' }); // andere Geräte bleiben angemeldet
     if (error && sync.session) { toast('Abmelden hat nicht geklappt', 'Bist du online? Versuch es gleich noch einmal.'); return; }
     switchOwner('');
@@ -2415,11 +2560,18 @@
   //  Start
   // -------------------------------------------------------------------
   document.title = APP_NAME;
+  // Aus einer Erinnerung geöffnet: gleich den passenden Reiter zeigen
+  const startTab = new URLSearchParams(location.search).get('tab');
+  if (['today', 'quests', 'profile'].includes(startTab)) { tab = startTab; history.replaceState(null, '', location.pathname); }
   render();
   initSync();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js').then(pushCheck).catch(() => {});
   }
+  // Eine Erinnerung wurde angetippt, während die App schon offen war
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'open-tab' && ['today', 'quests', 'profile'].includes(e.data.tab)) { tab = e.data.tab; if (!modalOpen) render(); }
+  });
 
   // Für Tests im Browser erreichbar
   window.__questbuch = { get state() { return state; }, levelInfo, computeStats, merge };

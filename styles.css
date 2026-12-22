@@ -546,6 +546,15 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 .room.edit .pl { cursor: grab; }
 .room.edit .pl.sel { filter: drop-shadow(0 0 2px #fff3c4) drop-shadow(0 0 5px #ffd36a); }
 .room.edit .pl.drag { opacity: .85; cursor: grabbing; }
+.room.edit .pl.drag.out { opacity: .4; }
+/* Erinnerungen */
+.pushopts { margin-top: 12px; }
+.pushopts label.switch > span { line-height: 2.1; }
+label.switch input.timein, .pushopts select { width: auto; height: auto; display: inline-block; padding: 2px 6px; margin: 0 2px; font: inherit; font-size: 14px; }
+.remindrow { gap: 8px; flex-wrap: wrap; align-items: center; }
+.remindrow select, .remindrow input { width: auto; flex: 0 1 auto; }
+.roomsel { position: absolute; transform: translateX(-50%); display: flex; gap: 6px; z-index: 2; pointer-events: none; }
+.roomsel .btn.small { pointer-events: auto; white-space: nowrap; padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 0 var(--ink), 0 4px 10px rgba(0, 0, 0, .35); }
 .qbi.look { overflow: hidden; border-radius: 9px; }
 .stuffbtn.on .pic { border-color: #c8483c; box-shadow: 0 0 0 3px #ffd36a; }
 /* Tiere im Zimmer */

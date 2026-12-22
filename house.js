@@ -3,7 +3,8 @@
    Ein Feld ist 50 × 25 Einheiten groß. dir ist die Blickrichtung eines Möbels: 0 = nach +v (Rücken an der rechten Wand),
    1 = nach +u (Rücken an der linken Wand), 2 und 3 = von hinten zu sehen. Wandsachen haben zusätzlich z (Höhe der Oberkante).
    Gespeichert wird immer in den Koordinaten der ersten Ansicht. rot() rechnet in die gedrehte Ansicht um und zurück,
-   alle anderen Funktionen arbeiten mit den Koordinaten der gerade gezeigten Ansicht. */
+   alle anderen Funktionen arbeiten mit den Koordinaten der gerade gezeigten Ansicht.
+   Hängende Sachen (hang: 1, siehe HANGS) liegen wie Bodensachen auf u und v, ihr Anker sitzt aber um HANG_Z höher. */
 (function () {
   'use strict';
 
@@ -61,9 +62,14 @@
   lk('floor-moss', 'Moosboden', 'rare', 140, 'Barfuß am schönsten.');
 
   var N = 7, WALL = 132, SIZE = { item: 34, tro: 34, plant: 48 };
+  // Was an die Decke darf. Hängende Sachen haben hang: 1 und schweben in fester Höhe über ihrem Bodenfeld.
+  var HANGS = { item: { chime: 1, lantern: 1, butterfly: 1, stardust: 1 }, furn: { garland: 1 } };
+  var HANG_Z = { item: 70, furn: 104 }; // Höhe über dem Boden (Unterkante bzw. Oberkante der Wimpelkette)
+  var canHang = function (r) { return !!(HANGS[r.kind] && HANGS[r.kind][r.ref]); };
+  var hz = function (r) { return r.hang ? HANG_Z[r.kind] || 0 : 0; };
   var geo = function (id) { return window.qbRaw('furn', id); };
   var isPet = function (r) { return r.kind === 'item' && !!window.qbRaw('pet', r.ref); };
-  var isWall = function (r) { return r.kind === 'furn' && geo(r.ref).wall; };
+  var isWall = function (r) { return r.kind === 'furn' && !r.hang && geo(r.ref).wall; };
   var p = function (u, v) { return [(u - v) * 25, (u + v) * 12.5]; };
   var clamp = function (x, a, b) { return Math.min(b, Math.max(a, x)); };
   var snap = function (x) { return Math.round(x * 4) / 4; };
@@ -76,7 +82,14 @@
   // Bildschirmpunkt des Ankers eines Eintrags
   function anchor(r) {
     var a = p(r.u, r.v);
-    return isWall(r) ? [a[0], a[1] - r.z] : a;
+    return isWall(r) ? [a[0], a[1] - r.z] : [a[0], a[1] - hz(r)];
+  }
+  // Bildschirmpunkt knapp unter der Mitte eines Eintrags (für Knöpfe daneben)
+  function below(r) {
+    var a = anchor(r), s = foot(r);
+    if (r.kind !== 'furn') return [a[0], a[1] + 4];
+    if (isWall(r) || r.hang) return [a[0] + (s[0] - s[1]) * 12.5, a[1] + geo(r.ref).h + (s[0] + s[1]) * 6.25 + 4];
+    return [a[0] + (s[0] - s[1]) * 12.5, a[1] + (s[0] + s[1]) * 12.5 + 4];
   }
   // Größe auf dem Boden (quer stehende Möbel tauschen Breite und Tiefe)
   function foot(r) {
@@ -107,6 +120,7 @@
       return o;
     }
     var s = foot(r), m = r.kind === 'furn' ? 0 : 0.4;
+    y += hz(r); // hängende Sachen: vom Ankerpunkt oben zurück auf ihr Bodenfeld
     o.u = clamp(snap((x / 25 + y / 12.5) / 2), m, N - s[0] - m);
     o.v = clamp(snap((y / 12.5 - x / 25) / 2), m, N - s[1] - m);
     return o;
@@ -139,7 +153,7 @@
     var best = null, bd = 99;
     var blocked = function (u, v) {
       return list.some(function (r) {
-        if (r.on || isWall(r) || r.ref === 'rug') return false;
+        if (r.on || r.hang || isWall(r) || r.ref === 'rug') return false;
         var s = foot(r), e = s[0] ? 0.45 : 0.8;
         return u > r.u - e && u < r.u + s[0] + e && v > r.v - e && v < r.v + s[1] + e;
       });
@@ -168,7 +182,11 @@
   function small(r, size, stageOf, asleep) {
     var pet = isPet(r), g = pet ? window.qbRaw('pet', r.ref) : window.qbRaw(r.kind, r.kind === 'plant' ? stageOf(r.ref) : r.ref);
     if (pet) g = { vb: g.vb, s: '<g class="petbody' + (asleep ? ' asleep' : '') + '">' + (asleep ? g.asleep : g.s) + '</g>' + (asleep ? '<text class="zzz" x="52" y="24">z</text><text class="zzz b" x="60" y="12">z</text>' : '') };
-    return g ? '<ellipse cx="0" cy="0" rx="' + size * 0.3 + '" ry="' + size * 0.12 + '" opacity=".22"/><rect x="' + -size / 2 + '" y="' + (3 - size) + '" width="' + size + '" height="' + size + '" fill="transparent"/>' +
+    var h = hz(r);
+    var base = h ? '<ellipse cx="0" cy="' + h + '" rx="' + size * 0.22 + '" ry="' + size * 0.09 + '" opacity=".13"/>' + // Schatten auf dem Boden
+      '<path d="M0 ' + (h - WALL) + 'V' + (8 - size) + '" stroke="#2b170b" stroke-width="2.4"/><path d="M0 ' + (h - WALL) + 'V' + (8 - size) + '" stroke="#e6aa35" stroke-width="1"/>' // Faden zur Decke
+      : '<ellipse cx="0" cy="0" rx="' + size * 0.3 + '" ry="' + size * 0.12 + '" opacity=".22"/>';
+    return g ? base + '<rect x="' + -size / 2 + '" y="' + (3 - size) + '" width="' + size + '" height="' + size + '" fill="transparent"/>' +
       '<svg x="' + -size / 2 + '" y="' + (3 - size) + '" width="' + size + '" height="' + size + '" viewBox="' + g.vb + '" overflow="visible">' + g.s + '</svg>' : '';
   }
   // list: Einträge { id, kind, ref, u, v, dir, z, on, slot } in der gezeigten Ansicht; stageOf(pflanzenId) → "sunflower-3"; label(r) → Name
@@ -197,6 +215,10 @@
     function draw(r, x, y, size) {
       var part = function (s) { return '<g' + (mirrored(r) ? ' transform="scale(-1 1)"' : '') + '>' + s + '</g>'; };
       var inner = r.kind === 'furn' ? part(side(r).s) : small(r, size, stageOf, look.asleep);
+      if (r.kind === 'furn' && r.hang) { // zwei kurze Fäden zur Decke an den Enden
+        var w = geo(r.ref).du * 25, up = hz(r) - WALL, str = 'M0 ' + up + 'V2M' + w + ' ' + (up + w / 2) + 'V' + (w / 2 + 2);
+        inner = part('<path d="' + str + '" stroke="#2b170b" stroke-width="2.4"/><path d="' + str + '" stroke="#e6aa35" stroke-width="1"/>') + inner;
+      }
       if (r.kind === 'furn') {
         var sl = side(r).slots;
         list.filter(function (k) { return k.on === r.id && sl[k.slot]; }).sort(function (a, b) { return sl[a.slot][1] - sl[b.slot][1]; })
@@ -210,5 +232,5 @@
     return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Zimmer">' + background(view || 0, look) + html + fixed(view || 0, true) + '</svg>';
   }
 
-  window.QB_HOUSE = { STEPS: STEPS, DAY_CAP: DAY_CAP, PLANTS: PLANTS, FURN: FURN, LOOKS: LOOKS, freeSpot: freeSpot, growth: growth, scene: scene, place: place, anchor: anchor, isWall: isWall, nearSlot: nearSlot, freeSlots: freeSlots, rot: rot, turn: turn };
+  window.QB_HOUSE = { STEPS: STEPS, DAY_CAP: DAY_CAP, PLANTS: PLANTS, FURN: FURN, LOOKS: LOOKS, freeSpot: freeSpot, growth: growth, scene: scene, place: place, anchor: anchor, below: below, isWall: isWall, canHang: canHang, nearSlot: nearSlot, freeSlots: freeSlots, rot: rot, turn: turn };
 })();

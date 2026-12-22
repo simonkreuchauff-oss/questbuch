@@ -1,6 +1,6 @@
 // Service Worker: macht die App offline nutzbar.
 // Bei jeder Änderung an den App-Dateien die Versionsnummer erhöhen.
-const CACHE = 'questbuch-v20';
+const CACHE = 'questbuch-v22';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './icons.js', './arena.js', './house.js', './images/monsters/goblin.webp', './images/monsters/wolf.webp', './images/monsters/troll.webp', './fonts/fraunces-800.woff2', './fonts/nunito-600.woff2', './fonts/nunito-800.woff2', './config.js', './lib/supabase-2.121.0.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
@@ -38,4 +38,27 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // Alles andere (Supabase-Datenbank) geht ganz normal übers Netz.
+});
+
+// Erinnerungen (Push). Die Supabase-Funktion „erinnerungen“ schickt { title, body, tag, tab }.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Questbuch', {
+    body: d.body || '',
+    tag: d.tag || 'questbuch',
+    icon: 'icons/icon-192.png',
+    badge: 'icons/icon-192.png',
+    data: { tab: d.tab || 'today' }
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const tab = (e.notification.data && e.notification.data.tab) || 'today';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    const open = list.find((c) => c.url.startsWith(self.registration.scope));
+    if (open) { open.postMessage({ type: 'open-tab', tab }); return open.focus(); }
+    return self.clients.openWindow('./?tab=' + tab);
+  }));
 });

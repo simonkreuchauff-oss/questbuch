@@ -10,5 +10,8 @@ window.QUEST_CONFIG = {
   appName: 'Questbuch',
   // „Passwort vergessen“ per E-Mail-Code. Erst auf true stellen, wenn in Supabase
   // ein eigener Mailversand eingerichtet ist (Anleitung im README).
-  passwordReset: false
+  passwordReset: false,
+  // Erinnerungen (Push): öffentlicher Schlüssel aus tools/push-schluessel.ps1.
+  // Leer lassen, solange die Einrichtung (PUSH-EINRICHTUNG.md) noch nicht gemacht ist.
+  vapidPublicKey: 'BDanpM7B884EpE593NJg-1bg1NwTMRiuM6R7ctwVbmE0S1BcaoH70tK8Cry2xbXbK1fujyME3ioGzB06QRra3iQ'
 };

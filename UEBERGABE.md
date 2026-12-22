@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v20`.*
+*Stand: Version `questbuch-v22`.*
 
 ## 1. Worum es geht
 
@@ -38,9 +38,12 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 | `arena.js` | reine Kampf- und Charakterlogik ohne Oberfläche (`window.QB_ARENA`) |
 | `house.js` | Pflanzen, Möbel und das isometrische Zimmer: Logik und Zeichnen (`window.QB_HOUSE`) |
 | `icons.js` | alle gezeichneten SVG-Icons (`window.qbIcon`, `qbAvatar`, `qbMon`) und die Monsterbilder-Anbindung |
-| `config.js` | `window.QUEST_CONFIG = { supabaseUrl, supabaseAnonKey, appName, passwordReset }` (nur öffentlicher Key) |
+| `config.js` | `window.QUEST_CONFIG = { supabaseUrl, supabaseAnonKey, appName, passwordReset, vapidPublicKey }` (nur öffentliche Schlüssel) |
 | `sw.js` | Offline-Speicher. **Bei Änderungen `CACHE` hochzählen und neue Dateien in `ASSETS` eintragen** |
 | `manifest.webmanifest`, `icons/` | Installation als App |
+| `supabase/` | Erinnerungen: `push.sql` (Tabellen), `push-zeitplan.sql` (alle 5 Minuten), `functions/erinnerungen/index.ts` (Supabase-Funktion, sendet per `jsr:@negrel/webpush`) |
+| `tools/push-schluessel.ps1` | erzeugt die Schlüssel für Push (der geheime Teil kommt nur in Supabase) |
+| `PUSH-EINRICHTUNG.md` | Schritt-für-Schritt-Anleitung für die Erinnerungen |
 | `fonts/` | selbst gehostete Schriften |
 | `lib/` | Supabase-Bibliothek (`supabase-2.121.0.js`, Lizenz MIT) |
 | `images/monsters/` | gemalte Monsterbilder als WebP (`goblin`, `wolf`, `troll`), 320 × 320, transparent. Die anderen Gegner sind Zeichnungen in `icons.js`. Eigenes Bild einsetzen: Datei hier ablegen, ID in `MON_IMG` (`icons.js`) und Pfad in `ASSETS` (`sw.js`) eintragen |
@@ -90,8 +93,9 @@ state = {
               charBio (eigener Text, höchstens 400 Zeichen), petBio: { [petId]: Text },
               petNames: { [petId]: eigener Name, höchstens 24 Zeichen },
               roomWall, roomFloor (gewählte Tapete und Boden, z. B. `wall-stars`),
-              freshFrom (Zeitpunkt des Neuanfangs, 0 = keiner), freshBefore: { alloc, petAlloc } },
-  quests (optional steps: [{ id, text, doneFor }]), completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
+              freshFrom (Zeitpunkt des Neuanfangs, 0 = keiner), freshBefore: { alloc, petAlloc },
+              push: { tz, morningOn, morning, dailiesOn, dailies, drinkOn, drinkEvery (2|3), drinkFrom, drinkTo } },
+  quests (optional steps: [{ id, text, doneFor }], optional remind: { time, hide, day (weekly, 1–7) | date (once) }), completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
   meals:   { [YYYY-MM-DD-slot]: { date, slot: breakfast|lunch|dinner, ts, paid?, cost? } },
   meds:    { [id]: { ts } },
   lists:   { [id]: { date, kind: need|should|want, text, done, createdAt } },
@@ -130,10 +134,12 @@ state = {
 - **Mahlzeiten:** drei Punkte pro Tag (Frühstück, Mittag, Abend). Jede Mahlzeit gibt Charakter und Begleiter **+10 % Lebenspunkte** im Kampf. Hunger ist **nur eine Anzeige** (satt unter 3 h, zufrieden unter 5 h, sonst hungrig, nachts 22–6 Uhr „ruht sich aus“) ohne Wirkung auf Werte. Optional: Mahlzeit mit 25 Münzen ausgleichen (Standard aus).
 - **Trinken und Pflanzen:** Auf „Heute“ trägt man 200, 300 oder 500 ml ein, das gießt die aktuelle Pflanze (5 Sorten). Sie wächst nach 2, dann 4, 6, 8 und 10 weiteren Litern (`STEPS`), zusammen 30 l. Pro Tag zählen höchstens 3 l fürs Wachsen (`DAY_CAP`), damit niemand für die Pflanze zu viel trinkt. Pflanzen welken nie. Abschaltbar im Profil.
 - **Zuhause** (Sammlung → Zuhause): Zimmer mit 7 × 7 Feldern und vier Wänden, in Vierteldrehungen drehbar. Zu sehen sind immer die zwei hinteren Wände, Möbel haben dafür Rückansichten (Feld `back` bei den Möbeln in `icons.js`). Ein Fenster und gegenüber eine Tür sind fest eingebaut und immer zu sehen (an den vorderen Wänden von außen, beim Einrichten durchscheinend), die Dielen drehen sich mit, so erkennt man die Blickrichtung. Gespeichert wird immer in den Koordinaten der ersten Ansicht. Möbel, Pflanzen, Fundstücke und Trophäen lassen sich im Modus „Einrichten“ frei ziehen, Kleines rastet auf Regal, Tisch, Sessel, Kamin und Truhe ein. Aufstellen kann man so viele Stücke, wie man besitzt. Das erste Regal (`start-shelf`) gehört allen.
+- **Wegräumen und Aufhängen:** Das angetippte Stück bekommt seine Knöpfe direkt im Zimmer (und weiter in der Leiste darunter). Wer ein Stück aus dem Zimmer hinauszieht, räumt es weg. Windspiel, Laterne, Schmetterling, Sternenstaub und Wimpelkette lassen sich an die Decke hängen (`HANGS` in `house.js`). Gespeichert wird `hang: 1` am Eintrag in `house`, die Sache liegt dann wie Bodensachen auf `u`/`v`, wird aber um `HANG_Z` höher gezeichnet, mit Faden und (bei Kleinem) einem Schatten auf dem Boden. Hängendes rastet nicht auf Möbeln ein.
 - **Gefährte im Zimmer:** Der aktuelle Gefährte ist immer da (`home-pet`), weitere gefundene Tiere lassen sich dazustellen. Antippen zeigt einen freundlichen Satz, ohne Punkte. Von 22 bis 6 Uhr schlafen die Tiere.
 - **Tapeten und Böden** (`LOOKS` in `house.js`): 6 Tapeten und 5 Böden, je einer gehört allen, die anderen kosten 80–150 Münzen. Gekaufte liegen mit in `furniture` (`itemId` wie `wall-stars`), gewählt wird über `settings.roomWall` und `settings.roomFloor`.
 - **Möbel:** 19 Stück, 50–260 Münzen, mehrfach kaufbar. Nach einer Quest findet man mit 40 % der normalen Fund-Chance (`FURN_SHARE`) eins, das noch fehlt.
 - **Questbuch** (Profil): Übersicht nach Quest (mit Anzahl), nach Tag und nach Kampf. Ausgelassene Tage werden nicht gezeigt. „Ausblenden“ setzt nur `hidden: true`, „Buch leeren“ setzt `bookFrom`. XP, Münzen und Trophäen bleiben, beides lässt sich wieder einblenden. Die Datensätze selbst werden dabei nicht gelöscht.
+- **Erinnerungen (Push):** Im Profil pro Gerät einschaltbar (Tabelle `push_subs`, Abmelden meldet das Gerät mit ab). Uhrzeiten in `settings.push` gelten für alle Geräte: Morgengruß (nur wenn der Tagesplan leer ist), offene Dailies (nur wenn welche offen sind), Trinken alle 2 oder 3 Stunden im Zeitfenster (nicht innerhalb einer Stunde nach einem Eintrag, nur wenn Trinken an ist), dazu pro Quest `remind` (nur solange offen, Titel auf Wunsch verborgen). An Ruhetagen kommt nichts. Die Funktion `erinnerungen` rechnet Tag, Woche und Tageswechsel wie die App, eine Uhrzeit ist bis 30 Minuten danach „dran“, jede Erinnerung geht höchstens einmal raus (`push_sent`). „Test senden“ ruft dieselbe Funktion mit `{ test: true }` auf.
 - **Kampfmarken:** Jede erledigte Quest gibt eine, jeder Kampf kostet eine (Zählung ab `arenaSince`). Ohne Marke ist „Kämpfen“ gesperrt. Es gibt keinen Timer.
 
 ### Arena (Logik in `arena.js`)
@@ -160,6 +166,7 @@ state = {
 - ✅ Arena: Klasse, Werte, Charakterbild, Begleiter mit Werten und eigenem Bild, Kampf mit Würfeln, Kampfmarken
 - ✅ Laden mit Ausrüstung und Tränken, Beute, Monsterbilder
 - ✅ Look „Taverne bei Nacht“, selbst gehostete Schriften
+- ⚠️ Erinnerungen (Push): App-Seite und Erinnerungslogik lokal getestet, Supabase-Funktion und Zustellung **noch nicht** (Einrichtung siehe `PUSH-EINRICHTUNG.md`)
 - ⚠️ Arena, Laden und Taverne-Look sind lokal im Browser getestet, **noch nicht ausführlich auf echten Geräten** (besonders das Ziehen im Bild-Editor mit dem Finger)
 
 ## 8. Offene Ideen (noch nicht entschieden)
@@ -171,7 +178,6 @@ state = {
 - Weitere Zimmer oder ein Garten für die Pflanzen
 - Gemeinsam kämpfen (Gruppen, Wochenboss); braucht geteilte Daten mit eigenen Zugriffsregeln in Supabase
 - Wochenrückblick, Wochen-Quests „x-mal pro Woche“
-- Push-Erinnerungen (iOS ab 16.4 nur für installierte Web-Apps, braucht Supabase-Funktion)
 - Stimmungs-Check-in: nur in Absprache mit der Nutzerin
 - Wenn die Datenmenge stark wächst: alte Erledigungen zusammenfassen
 
@@ -187,6 +193,8 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v22:** Erinnerungen per Push: Morgengruß, offene Dailies, Trinken und eigene Uhrzeit pro Quest (Titel verbergbar). Supabase-Funktion `erinnerungen`, Tabellen `push_subs` und `push_sent`, Einrichtung in `PUSH-EINRICHTUNG.md`. **Noch nicht auf echten Geräten getestet.**
+- **v21:** Knöpfe direkt am ausgewählten Stück im Zimmer, Wegräumen durch Hinausziehen; Windspiel, Laterne, Schmetterling, Sternenstaub und Wimpelkette lassen sich an die Decke hängen.
 - **v20:** Laden schaltet nach Level frei; Neuanfang bei Level 1 im Profil, umkehrbar.
 - **v19:** Tapeten (6) und Böden (5), neun neue Möbel, der Gefährte wohnt im Zimmer, reagiert aufs Antippen und schläft nachts.
 - **v18:** „Passwort vergessen“ mit Code per E-Mail (Schalter in `config.js`, noch aus); eigene Namen für Gefährten; Abmelden gilt nur noch für dieses Gerät.
