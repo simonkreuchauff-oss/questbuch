@@ -166,7 +166,7 @@ state = {
 - ✅ Arena: Klasse, Werte, Charakterbild, Begleiter mit Werten und eigenem Bild, Kampf mit Würfeln, Kampfmarken
 - ✅ Laden mit Ausrüstung und Tränken, Beute, Monsterbilder
 - ✅ Look „Taverne bei Nacht“, selbst gehostete Schriften
-- ⚠️ Erinnerungen (Push): App-Seite und Erinnerungslogik lokal getestet, Supabase-Funktion und Zustellung **noch nicht** (Einrichtung siehe `PUSH-EINRICHTUNG.md`)
+- ✅ Erinnerungen (Push): eingerichtet, Test-Mitteilung kommt auf dem iPhone an (Home-Bildschirm-App). Die zeitgesteuerten Erinnerungen selbst sind noch nicht über einen ganzen Tag beobachtet (Einrichtung siehe `PUSH-EINRICHTUNG.md`)
 - ⚠️ Arena, Laden und Taverne-Look sind lokal im Browser getestet, **noch nicht ausführlich auf echten Geräten** (besonders das Ziehen im Bild-Editor mit dem Finger)
 
 ## 8. Offene Ideen (noch nicht entschieden)
