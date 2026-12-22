@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v23`.*
+*Stand: Version `questbuch-v24`.*
 
 ## 1. Worum es geht
 
@@ -193,6 +193,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v24:** Anrede im Profil (Weiblich, Männlich, Neutral; `settings.gender` = f/m/n, Standard f). Danach richten sich Titel, Erfolgsnamen, Standardname, Arena-Klassen und die Avatare (männliche Fassungen werden in `icons.js` aus den weiblichen abgeleitet, `MALE`). Helfer `G(f, m, n)` in `app.js`.
 - **v23:** Updates kommen sofort an: Der Offline-Speicher lädt am Browser-Zwischenspeicher vorbei (`cache: 'reload'` beim Installieren, `cache: 'no-cache'` beim Laden). Vorher konnte das iPhone bis zu 10 Minuten (GitHub Pages, `max-age=600`) eine alte Fassung behalten. Die Versionsnummer steht jetzt unten im Profil (gelesen aus dem Namen des Offline-Speichers).
 - **v22:** Erinnerungen per Push: Morgengruß, offene Dailies, Trinken und eigene Uhrzeit pro Quest (Titel verbergbar). Supabase-Funktion `erinnerungen`, Tabellen `push_subs` und `push_sent`, Einrichtung in `PUSH-EINRICHTUNG.md`. **Noch nicht auf echten Geräten getestet.**
 - **v21:** Knöpfe direkt am ausgewählten Stück im Zimmer, Wegräumen durch Hinausziehen; Windspiel, Laterne, Schmetterling, Sternenstaub und Wimpelkette lassen sich an die Decke hängen.

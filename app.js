@@ -35,13 +35,32 @@
   };
   const TYPES = { once: 'Einmalig', daily: 'Täglich', weekly: 'Wöchentlich' };
   const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-  const AVATARS = ['🧙‍♀️', '🧝‍♀️', '🧚‍♀️', '🦸‍♀️', '👸', '🐱', '🦊', '🐼', '🦉', '🐢', '🌻', '🌙'];
+  // Anrede (Profil): f = weiblich (Standard), m = männlich, n = neutral.
+  // G('Heldin', 'Held', 'Heldenseele') gibt die passende Form zurück.
+  const GENDERS = { f: 'Weiblich', m: 'Männlich', n: 'Neutral' };
+  const gender = () => GENDERS[state.settings.gender] ? state.settings.gender : 'f';
+  const G = (f, m, n) => ({ f, m, n })[gender()];
 
-  // Titel ab bestimmtem Level
+  const AV_F = ['🧙‍♀️', '🧝‍♀️', '🧚‍♀️', '🦸‍♀️', '👸'];
+  const AV_M = ['🧙‍♂️', '🧝‍♂️', '🧚‍♂️', '🦸‍♂️', '🤴']; // in icons.js aus den weiblichen abgeleitet
+  const AV_ANIMALS = ['🐱', '🦊', '🐼', '🦉', '🐢', '🌻', '🌙'];
+  const avatarList = () => [...G(AV_F, AV_M, [...AV_F, ...AV_M]), ...AV_ANIMALS];
+  const myAvatar = () => state.settings.avatar || G('🧙‍♀️', '🧙‍♂️', '🧙‍♀️');
+  const defaultName = () => G('Abenteurerin', 'Abenteurer', 'Abenteuerseele');
+
+  // Titel ab bestimmtem Level, je Anrede
   const TITLES = [
-    [1, 'Neuling'], [3, 'Wanderin'], [5, 'Abenteurerin'], [8, 'Heldin'],
-    [12, 'Meisterin'], [16, 'Legende'], [20, 'Mythos'], [30, 'Sternenwandlerin']
+    [1, 'Neuling', 'Neuling', 'Neuling'], [3, 'Wanderin', 'Wanderer', 'Wanderseele'],
+    [5, 'Abenteurerin', 'Abenteurer', 'Abenteuerseele'], [8, 'Heldin', 'Held', 'Heldenseele'],
+    [12, 'Meisterin', 'Meister', 'Meisterseele'], [16, 'Legende', 'Legende', 'Legende'],
+    [20, 'Mythos', 'Mythos', 'Mythos'], [30, 'Sternenwandlerin', 'Sternenwandler', 'Sternenseele']
   ];
+  // Klassennamen der Arena (arena.js nennt sie männlich)
+  const CLS_NAMES = {
+    krieger: ['Kriegerin', 'Krieger', 'Kriegerseele'], jaeger: ['Jägerin', 'Jäger', 'Jägerseele'],
+    schurke: ['Schurkin', 'Schurke', 'Schattenseele'], magier: ['Magierin', 'Magier', 'Zauberseele']
+  };
+  const clsName = (id) => CLS_NAMES[id] ? G(...CLS_NAMES[id]) : ((AR && AR.CLASSES[id]) || {}).name || '';
 
   // Wahrscheinlichkeit, beim Erledigen einen Gegenstand zu finden
   const DROP_CHANCE = { tiny: 0.06, easy: 0.10, medium: 0.20, hard: 0.35, epic: 0.60 };
@@ -114,12 +133,12 @@
   const ACHIEVEMENTS = [
     { id: 'q1',     e: '👣', n: 'Erste Schritte',      d: 'Die erste Quest erledigt.',                  c: s => s.total >= 1 },
     { id: 'q10',    e: '🥾', n: 'Auf dem Weg',          d: '10 Quests erledigt.',                        c: s => s.total >= 10 },
-    { id: 'q50',    e: '🗺️', n: 'Durchhalterin',        d: '50 Quests erledigt.',                        c: s => s.total >= 50 },
+    { id: 'q50',    e: '🗺️', get n() { return G('Durchhalterin', 'Durchhalter', 'Durchhaltekraft'); }, d: '50 Quests erledigt.',                        c: s => s.total >= 50 },
     { id: 'q100',   e: '💯', n: 'Hundert Mal stark',    d: '100 Quests erledigt.',                       c: s => s.total >= 100 },
     { id: 'q250',   e: '🏔️', n: 'Unaufhaltsam',         d: '250 Quests erledigt.',                       c: s => s.total >= 250 },
-    { id: 'l3',     e: '🌿', n: 'Wanderin',             d: 'Level 3 erreicht.',                          c: s => s.level >= 3 },
-    { id: 'l5',     e: '🎒', n: 'Abenteurerin',         d: 'Level 5 erreicht.',                          c: s => s.level >= 5 },
-    { id: 'l10',    e: '🏅', n: 'Heldin',               d: 'Level 10 erreicht.',                         c: s => s.level >= 10 },
+    { id: 'l3',     e: '🌿', get n() { return G('Wanderin', 'Wanderer', 'Wanderseele'); }, d: 'Level 3 erreicht.',                          c: s => s.level >= 3 },
+    { id: 'l5',     e: '🎒', get n() { return G('Abenteurerin', 'Abenteurer', 'Abenteuerseele'); }, d: 'Level 5 erreicht.',                          c: s => s.level >= 5 },
+    { id: 'l10',    e: '🏅', get n() { return G('Heldin', 'Held', 'Heldenseele'); }, d: 'Level 10 erreicht.',                         c: s => s.level >= 10 },
     { id: 'l20',    e: '👑', n: 'Mythos',               d: 'Level 20 erreicht.',                         c: s => s.level >= 20 },
     { id: 's3',     e: '✨', n: 'Funke',                d: '3 Tage in Folge dabei (Ruhetage zählen).',   c: s => s.best >= 3 },
     { id: 's7',     e: '🔥', n: 'Flamme',               d: '7 Tage in Folge dabei.',                     c: s => s.best >= 7 },
@@ -132,10 +151,10 @@
     { id: 'week1',  e: '📅', n: 'Wochenwerk',           d: 'Die erste Wochen-Quest erledigt.',           c: s => (s.type.weekly || 0) >= 1 },
     { id: 'daily30',e: '🔁', n: 'Routine',              d: '30 tägliche Quests erledigt.',               c: s => (s.type.daily || 0) >= 30 },
     { id: 'hard',   e: '⚔️', n: 'Mutig',                d: 'Eine schwere oder epische Quest erledigt.',  c: s => (s.diff.hard || 0) + (s.diff.epic || 0) >= 1 },
-    { id: 'epic',   e: '🐉', n: 'Drachen\u00ADbezwingerin',   d: 'Eine epische Quest erledigt.',               c: s => (s.diff.epic || 0) >= 1 },
-    { id: 'early',  e: '🌅', n: 'Frühaufsteherin',      d: 'Eine Quest vor 9 Uhr erledigt.',             c: s => s.early },
+    { id: 'epic',   e: '🐉', get n() { return G('Drachen\u00ADbezwingerin', 'Drachen\u00ADbezwinger', 'Drachenmut'); }, d: 'Eine epische Quest erledigt.',               c: s => (s.diff.epic || 0) >= 1 },
+    { id: 'early',  e: '🌅', get n() { return G('Frühaufsteherin', 'Frühaufsteher', 'Morgenstund'); }, d: 'Eine Quest vor 9 Uhr erledigt.',             c: s => s.early },
     { id: 'busy',   e: '⚡', n: 'Volle Kraft',          d: '5 Quests an einem Tag erledigt.',            c: s => s.maxDay >= 5 },
-    { id: 'items5', e: '🎒', n: 'Sammlerin',            d: '5 verschiedene Gegenstände gefunden.',       c: s => s.uniqueItems >= 5 },
+    { id: 'items5', e: '🎒', get n() { return G('Sammlerin', 'Sammler', 'Sammelglück'); }, d: '5 verschiedene Gegenstände gefunden.',       c: s => s.uniqueItems >= 5 },
     { id: 'items15',e: '🏰', n: 'Schatzkammer',         d: '15 verschiedene Gegenstände gefunden.',      c: s => s.uniqueItems >= 15 },
     { id: 'legend', e: '🌟', n: 'Legendärer Fund',      d: 'Einen legendären Gegenstand gefunden.',      c: s => s.legendary >= 1 },
     { id: 'reward', e: '🎁', n: 'Verdient!',            d: 'Die erste Belohnung eingelöst.',             c: s => s.purchases >= 1 }
@@ -638,7 +657,7 @@
   const safeImg = (s) => (typeof s === 'string' && s.length < 200000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(s)) ? s : '';
   const heroAvatar = () => {
     const img = safeImg(state.settings.charImg);
-    return img ? `<img class="avatar-img" alt="" src="${img}">` : avatarIcon(state.settings.avatar || '🧙‍♀️', 46);
+    return img ? `<img class="avatar-img" alt="" src="${img}">` : avatarIcon(myAvatar(), 46);
   };
   const sumOf = (o) => Object.values(o || {}).reduce((a, b) => a + (b || 0), 0);
   const charOf = () => (AR && state.settings.char && AR.CLASSES[state.settings.char.cls]) ? state.settings.char : null;
@@ -756,9 +775,9 @@
     const c = charOf(), lvl = playerLevel(), pid = currentPet(), pt = AR && AR.PET_TYPES[pid], img = safeImg(state.settings.charImg);
     const edit = (id) => `<button class="linkbtn small" data-action="bio" data-id="${id}">${id ? 'Name und Text ändern' : bioOf(id) ? 'Text ändern' : 'Etwas darüber schreiben'}</button>`;
     return `<h2 class="section">Mein Charakter</h2><div class="card charcard"><div class="char-top">
-        <div class="portrait ${c ? 'cls-' + c.cls : ''}">${img ? `<img src="${img}" alt="">` : avatarIcon(state.settings.avatar || '🧙‍♀️', 72)}</div>
-        <div class="grow"><div class="char-name">${esc(state.settings.name || 'Abenteurerin')}</div>
-          <div class="muted small">${c ? AR.CLASSES[c.cls].name + ' · ' : ''}Level ${lvl} · ${esc(titleFor(lvl))}</div></div></div>${bioText('')}${edit('')}</div>
+        <div class="portrait ${c ? 'cls-' + c.cls : ''}">${img ? `<img src="${img}" alt="">` : avatarIcon(myAvatar(), 72)}</div>
+        <div class="grow"><div class="char-name">${esc(state.settings.name || defaultName())}</div>
+          <div class="muted small">${c ? clsName(c.cls) + ' · ' : ''}Level ${lvl} · ${esc(titleFor(lvl))}</div></div></div>${bioText('')}${edit('')}</div>
       <h2 class="section">Mein Gefährte</h2><div class="card charcard"><div class="char-top">
         <div class="portrait pet">${petPortrait(pid, 84)}</div>
         <div class="grow"><div class="char-name">${esc(petName(pid))}</div>${pt ? `<div class="muted small">${pt.title} · Level ${lvl}</div><div class="muted small">${pt.desc}</div>` : ''}</div></div>
@@ -801,7 +820,7 @@
     const c = charOf();
     if (!c) {
       return `<div class="greeting"><h1>Arena</h1><p>Wähle deine Klasse. Du kannst sie später jederzeit wechseln.</p></div>` +
-        Object.entries(AR.CLASSES).map(([id, k]) => `<div class="card"><div class="row"><span class="cls-ico">${ico('ui', 'c-' + id, 32)}</span><div class="grow"><b>${k.name}</b><div class="muted small">${k.desc}</div><div class="muted small">${k.res.name} · ${k.ability.name}</div></div><button class="btn small" data-action="cls" data-cls="${id}">Wählen</button></div></div>`).join('');
+        Object.entries(AR.CLASSES).map(([id, k]) => `<div class="card"><div class="row"><span class="cls-ico">${ico('ui', 'c-' + id, 32)}</span><div class="grow"><b>${clsName(id)}</b><div class="muted small">${k.desc}</div><div class="muted small">${k.res.name} · ${k.ability.name}</div></div><button class="btn small" data-action="cls" data-cls="${id}">Wählen</button></div></div>`).join('');
     }
     const lvl = playerLevel(), ps = playerStats(), left = pointsLeft(c, lvl), k = AR.CLASSES[c.cls];
     const fed = mealsFedToday(), hg = hunger(), tokens = fightTokens();
@@ -812,10 +831,10 @@
     return `<div class="greeting"><h1>Arena</h1></div>
       <div class="card charcard">
         <div class="char-top">
-          <div class="portrait cls-${c.cls}">${img ? `<img src="${img}" alt="">` : avatarIcon(state.settings.avatar || '🧙‍♀️', 72)}</div>
+          <div class="portrait cls-${c.cls}">${img ? `<img src="${img}" alt="">` : avatarIcon(myAvatar(), 72)}</div>
           <div class="grow">
-            <div class="char-name">${esc(state.settings.name || 'Abenteurerin')}</div>
-            <div class="muted small">${ico('ui', 'c-' + c.cls, 16)} ${k.name} · Level ${lvl}</div>
+            <div class="char-name">${esc(state.settings.name || defaultName())}</div>
+            <div class="muted small">${ico('ui', 'c-' + c.cls, 16)} ${clsName(c.cls)} · Level ${lvl}</div>
             <div class="small"><b>${ps.maxHp}</b> Lebenspunkte${buff}</div>
             ${hg ? `<div class="small muted">Du: ${hg.label}</div>` : ''}
             <div class="tokens">${ico('ui', 'arena', 14)} ${tokens} ${tokens === 1 ? 'Kampfmarke' : 'Kampfmarken'}</div>
@@ -1184,8 +1203,9 @@
     return { level, into: xp - base, need, pct: (xp - base) / need };
   }
   function titleFor(level) {
-    let t = TITLES[0][1];
-    for (const [l, name] of TITLES) if (level >= l) t = name;
+    const i = { f: 1, m: 2, n: 3 }[gender()];
+    let t = TITLES[0][i];
+    for (const row of TITLES) if (level >= row[0]) t = row[i];
     return t;
   }
   function activeDays() {
@@ -1406,7 +1426,7 @@
     const { xp, coins } = totals();
     const li = levelInfo(xp);
     const st = streaks();
-    const name = state.settings.name || 'Abenteurerin';
+    const name = state.settings.name || defaultName();
     const boost = medBoost();
     const boostPill = boost ? `<div class="boost-pill">${ico('ui', 'self', 14)} XP ×${fmtMult(boost.factor)} · noch ${boost.hours} h</div>` : '';
     $('#hero').innerHTML = `
@@ -1647,8 +1667,10 @@
     let html = `<h2 class="section" style="margin-top:18px">Profil</h2>
       <div class="card">
         <label class="field"><span class="lbl">Name</span><input type="text" id="p-name" value="${esc(state.settings.name)}" placeholder="Wie möchtest du heißen?" maxlength="40"></label>
-        <span class="lbl">Avatar</span>
-        <div class="chips">${AVATARS.map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${avatarIcon(a, 34)}</button>`).join('')}</div>
+        <span class="lbl">Anrede</span>
+        <div class="chips">${Object.entries(GENDERS).map(([k, l]) => `<button class="chipbtn ${gender() === k ? 'active' : ''}" data-action="gender" data-g="${k}">${l} · ${esc(TITLES[3][{ f: 1, m: 2, n: 3 }[k]])}</button>`).join('')}</div>
+        <span class="lbl" style="display:block;margin-top:12px">Avatar</span>
+        <div class="chips">${avatarList().map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${avatarIcon(a, 34)}</button>`).join('')}</div>
       </div>
       ${aboutCards()}
       ${optionsCard()}
@@ -2197,6 +2219,15 @@
       case 'new-reward': rewardEditor(); break;
       case 'edit-reward': if (state.rewards[id]) rewardEditor(state.rewards[id]); break;
       case 'buy': buyReward(id); break;
+      case 'gender': {
+        // Beim Wechsel das gewählte Bild mitnehmen (Zauberin ↔ Zauberer usw.)
+        const g = t.dataset.g, av = state.settings.avatar;
+        let avatar = av;
+        if (g === 'm' && AV_F.includes(av)) avatar = AV_M[AV_F.indexOf(av)];
+        if (g === 'f' && AV_M.includes(av)) avatar = AV_F[AV_M.indexOf(av)];
+        state.settings = { ...state.settings, gender: g, avatar, updatedAt: now() };
+        commit(); break;
+      }
       case 'avatar':
         state.settings = { ...state.settings, avatar: t.dataset.a, updatedAt: now() };
         commit(); break;

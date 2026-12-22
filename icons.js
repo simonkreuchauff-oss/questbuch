@@ -27,8 +27,40 @@
   if (document.body) addDefs();
   else document.addEventListener('DOMContentLoaded', addDefs);
 
+  // Männliche Fassungen von Zauberer, Elf, Fee, Held und Prinz, abgeleitet aus den weiblichen Zeichnungen:
+  // drop = Nummern der Elemente, die wegfallen (langes Haar), add = zusätzliche Teile hinter Element Nummer after,
+  // recolor = Farben, die getauscht werden (Kleidung)
+  var BEARD = '<path d="M19.5 37c-.5 10 5 17 12.5 17s13-7 12.5-17c-2 2.6-5 4-8 4-2-1.5-7-1.5-9 0-3 0-6-1.4-8-4z" fill="#fbf8ff"/>' +
+    '<path d="M40 40c2-.6 3.5-1.6 4.5-3 .5 10-5 17-12.5 17 6-4 8.5-8 8-14z" fill="#cbbfde"/>' +
+    '<path d="M19.5 37c-.5 10 5 17 12.5 17s13-7 12.5-17c-2 2.6-5 4-8 4-2-1.5-7-1.5-9 0-3 0-6-1.4-8-4z" fill="none" stroke="#2b170b" stroke-width="2.6"/>' +
+    '<path d="M28 45.5c2.5 1 5.5 1 8 0" fill="none" stroke="#2b170b" stroke-width="2"/>';
+  var BLUE = { '#e58ab5': '#4f7fc4', '#b4557f': '#2f5290' };
+  var MALE = {
+    '🧙‍♂️': { from: '🧙‍♀️', drop: [0, 1, 2, 3], add: { after: 8, s: BEARD } },
+    '🧝‍♂️': { from: '🧝‍♀️', drop: [0, 1, 2, 3] },
+    '🧚‍♂️': { from: '🧚‍♀️', drop: [8, 9, 10, 11, 12], recolor: { '#e58ab5': '#5fb0a0', '#b4557f': '#2f7f72' } },
+    '🦸‍♂️': { from: '🦸‍♀️', drop: [3, 4, 5, 6] },
+    '🤴': { from: '👸', drop: [0, 1, 2, 3, 6], recolor: BLUE }
+  };
+  function deriveAvatar(m) {
+    var src = QB.av[m.from];
+    if (!src || !window.DOMParser) return null;
+    var parse = function (s) { return new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + s + '</svg>', 'image/svg+xml').documentElement; };
+    var root = parse(src.s), kids = Array.prototype.slice.call(root.children);
+    if (m.add) {
+      var ref = kids[m.add.after], extra = Array.prototype.slice.call(parse(m.add.s).children);
+      extra.reverse().forEach(function (n) { root.insertBefore(root.ownerDocument.importNode(n, true), ref.nextSibling); });
+    }
+    m.drop.forEach(function (i) { root.removeChild(kids[i]); });
+    if (m.recolor) Array.prototype.forEach.call(root.querySelectorAll('[fill]'), function (n) {
+      var f = n.getAttribute('fill'); if (m.recolor[f]) n.setAttribute('fill', m.recolor[f]);
+    });
+    var s = new XMLSerializer().serializeToString(root);
+    return { vb: src.vb, s: s.slice(s.indexOf('>') + 1, s.lastIndexOf('</svg>')) };
+  }
+
   window.qbAvatar = function (emoji, size) {
-    var a = QB.av[emoji];
+    var a = QB.av[emoji] || (MALE[emoji] && (QB.av[emoji] = deriveAvatar(MALE[emoji])));
     if (!a) return '';
     return '<svg class="qbi" viewBox="' + a.vb + '" stroke-linecap="round" stroke-linejoin="round" width="' + (size || 40) + '" height="' + (size || 40) + '" aria-hidden="true">' + a.s + '</svg>';
   };
