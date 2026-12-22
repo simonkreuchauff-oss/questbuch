@@ -458,6 +458,10 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 }
 .celebrate p { color: var(--muted); }
 .toast { background: #2d1b0f; color: var(--cream); border: 3px solid #e0a93b; box-shadow: 0 4px 0 var(--ink); }
+/* Wochenrückblick */
+.reviewlist { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.reviewlist li { display: flex; gap: 10px; align-items: flex-start; background: rgba(255,255,255,.35); border-radius: 12px; padding: 8px 12px; }
+.reviewlist li > span:first-child { font-size: 20px; line-height: 1.2; }
 /* Hinweis „Neue Version da“ über der unteren Leiste */
 .updatebar {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 60;

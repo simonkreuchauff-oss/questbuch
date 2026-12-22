@@ -128,6 +128,14 @@ function reminders(s: any): { key: string; msg: Msg }[] {
       }
     }
   }
+  // Wochenrückblick sonntags um 18 Uhr (Standard: an, abschaltbar)
+  if (cfg.reviewOn !== false && c.wd === 7 && due(c.now, '18:00')) {
+    const n = comps.filter(x => x.week === c.weekKey).length;
+    out.push({ key: `review:${c.weekKey}`, msg: {
+      title: 'Dein Wochenrückblick 📖',
+      body: n ? `${n} ${n === 1 ? 'Quest' : 'Quests'} in dieser Woche. Magst du kurz zurückschauen?` : 'Eine ruhige Woche. Auch das ist okay. Magst du kurz reinschauen?',
+      tag: 'review', tab: 'today' } });
+  }
   // Einzelne Quests mit eigener Uhrzeit, nur solange sie offen sind
   for (const q of quests) {
     const r = q.remind;

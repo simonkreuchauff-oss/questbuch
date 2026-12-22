@@ -1103,7 +1103,7 @@
   //  bekommt, entscheidet es selbst (Tabelle push_subs). An Ruhetagen bleibt es still.
   // -------------------------------------------------------------------
   const PUSH_KEY = CFG.vapidPublicKey || '';
-  const PUSH_DEFAULT = { morningOn: false, morning: '08:30', dailiesOn: false, dailies: '18:00', drinkOn: false, drinkEvery: 2, drinkFrom: '09:00', drinkTo: '20:00' };
+  const PUSH_DEFAULT = { morningOn: false, morning: '08:30', dailiesOn: false, dailies: '18:00', drinkOn: false, drinkEvery: 2, drinkFrom: '09:00', drinkTo: '20:00', reviewOn: true };
   const pushCfg = () => ({ ...PUSH_DEFAULT, ...(state.settings.push || {}) });
   const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const pushTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin'; } catch { return 'Europe/Berlin'; } };
@@ -1172,13 +1172,14 @@
       <label class="switch"><input type="checkbox" id="pu-morningOn" ${c.morningOn ? 'checked' : ''}><span>Morgengruß für den Tagesplan um ${t('pu-morning', c.morning)}</span></label>
       <label class="switch"><input type="checkbox" id="pu-dailiesOn" ${c.dailiesOn ? 'checked' : ''}><span>Offene Dailies um ${t('pu-dailies', c.dailies)}</span></label>
       ${drinksOn() ? `<label class="switch"><input type="checkbox" id="pu-drinkOn" ${c.drinkOn ? 'checked' : ''}><span>Ans Trinken erinnern, alle <select id="pu-drinkEvery">${[2, 3].map(h => `<option value="${h}" ${c.drinkEvery === h ? 'selected' : ''}>${h}</option>`).join('')}</select> Stunden von ${t('pu-drinkFrom', c.drinkFrom)} bis ${t('pu-drinkTo', c.drinkTo)}</span></label>` : ''}
+      <label class="switch"><input type="checkbox" id="pu-reviewOn" ${c.reviewOn ? 'checked' : ''}><span>Wochenrückblick sonntags um 18 Uhr</span></label>
       <p class="hint">Uhrzeiten für einzelne Quests stellst du in der Quest ein. Erinnert wird nur an Offenes, an Ruhetagen bleibt es ganz still. Gilt für alle Geräte, auf denen Erinnerungen an sind.</p></div></div>`;
     return html;
   }
   function pushSave() {
     const v = (id) => { const el = $('#' + id); return el ? (el.type === 'checkbox' ? el.checked : el.value) : undefined; };
     const c = pushCfg(), n = { ...c, tz: pushTz() };
-    ['morningOn', 'dailiesOn', 'drinkOn'].forEach(k => { const x = v('pu-' + k); if (x !== undefined) n[k] = x; });
+    ['morningOn', 'dailiesOn', 'drinkOn', 'reviewOn'].forEach(k => { const x = v('pu-' + k); if (x !== undefined) n[k] = x; });
     ['morning', 'dailies', 'drinkFrom', 'drinkTo'].forEach(k => { const x = v('pu-' + k); if (x) n[k] = x; });
     const ev = v('pu-drinkEvery'); if (ev) n.drinkEvery = Number(ev);
     setSettings({ push: n });
@@ -1330,6 +1331,66 @@
     });
     document.body.appendChild(bar);
     setTimeout(() => bar.remove(), 9000);
+  }
+
+  // -------------------------------------------------------------------
+  //  Wochenrückblick: sonntags ab 18 Uhr als Karte auf „Heute“ (bis zum Tageswechsel).
+  //  Alles wird aus den Datensätzen der Woche berechnet, gespeichert wird nur,
+  //  dass er gesehen wurde (settings.reviewSeen = Wochenschlüssel).
+  // -------------------------------------------------------------------
+  const DAY_NAMES = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+  function weekReview(wk = weekKey()) {
+    const inWeek = (key) => { const d = dayDiff(wk, key); return d >= 0 && d < 7; };
+    const comps = alive('completions').filter(c => c.week === wk);
+    const perDay = [0, 0, 0, 0, 0, 0, 0];
+    comps.forEach(c => { perDay[weekday(parseKey(c.date)) - 1]++; });
+    const best = Math.max(...perDay);
+    const tsWeek = (ts) => ts && inWeek(dateKey(new Date(ts)));
+    return {
+      n: comps.length,
+      xp: comps.reduce((a, c) => a + (c.xp || 0), 0),
+      coins: comps.reduce((a, c) => a + (c.coins || 0), 0),
+      days: perDay.filter(Boolean).length,
+      bestDay: best ? DAY_NAMES[perDay.indexOf(best)] : '',
+      best,
+      hard: comps.filter(c => c.difficulty === 'hard' || c.difficulty === 'epic').length,
+      goals: comps.filter(c => c.goal).length,
+      finds: alive('drops').filter(d => tsWeek(d.ts)).map(d => ITEM_BY_ID[d.itemId]).filter(Boolean),
+      achs: ACHIEVEMENTS.filter(a => state.achievements[a.id] && !state.achievements[a.id].deleted && tsWeek(state.achievements[a.id].ts)),
+      rest: Object.keys(state.restDays).filter(k => !state.restDays[k].deleted && inWeek(k)).length,
+      drinks: drinksOn() ? alive('drinks').filter(x => inWeek(x.date)).length : 0
+    };
+  }
+  const reviewTime = () => weekday() === 7 && (new Date().getHours() >= 18 || new Date().getHours() < dayStart());
+  function reviewCard() {
+    if (!reviewTime() || state.settings.reviewSeen === weekKey()) return '';
+    const r = weekReview();
+    return `<div class="card banner"><b>📖 Dein Wochenrückblick ist da</b>
+      <div class="small muted">${r.n ? `${r.n} ${r.n === 1 ? 'Quest' : 'Quests'} in dieser Woche. Magst du kurz zurückschauen?` : 'Eine ruhige Woche. Magst du trotzdem kurz zurückschauen?'}</div>
+      <button class="btn small" data-action="review" style="margin-top:8px">Ansehen</button></div>`;
+  }
+  function showReview(wk = weekKey()) {
+    const r = weekReview(wk);
+    const line = (icon, text) => `<li><span>${icon}</span><span>${text}</span></li>`;
+    let items = '';
+    if (r.n) {
+      items += line('✅', `<b>${r.n}</b> ${r.n === 1 ? 'Quest' : 'Quests'} geschafft, an <b>${r.days}</b> ${r.days === 1 ? 'Tag' : 'Tagen'}`);
+      items += line('⭐', `<b>${r.xp}</b> XP und <b>${r.coins}</b> Münzen`);
+      if (r.best > 1) items += line('🌟', `Dein stärkster Tag war der <b>${r.bestDay}</b> mit ${r.best} Quests`);
+      if (r.hard) items += line('⚔️', `${r.hard} davon ${r.hard === 1 ? 'war' : 'waren'} schwer oder episch. Mutig!`);
+      if (r.goals) items += line('🎯', `${r.goals} ${r.goals === 1 ? 'Wochenziel' : 'Wochenziele'} erreicht`);
+    }
+    if (r.finds.length) items += line('🎁', `Gefunden: ${r.finds.slice(0, 5).map(i => esc(i.n)).join(', ')}${r.finds.length > 5 ? ' und mehr' : ''}`);
+    if (r.achs.length) items += line('🏆', `Neue Erfolge: ${r.achs.map(a => esc(a.n)).join(', ')}`);
+    if (r.drinks) items += line('💧', `${r.drinks}-mal getrunken. Deine Pflanze dankt es dir.`);
+    if (r.rest) items += line('🌙', `${r.rest} ${r.rest === 1 ? 'Ruhetag' : 'Ruhetage'} genommen. Gut, dass du auf dich achtest.`);
+    const intro = r.n >= 10 ? 'Was für eine Woche!' : r.n >= 3 ? 'Schau mal, was du geschafft hast.' : r.n ? 'Jeder Schritt zählt, auch die kleinen.' : 'Diese Woche war ruhig. Auch das ist okay, Ausruhen gehört dazu.';
+    openModal(`<div class="celebrate"><span class="big">📖</span><h3>Deine Woche</h3><p>${intro}</p></div>
+      ${items ? `<ul class="reviewlist">${items}</ul>` : ''}
+      <p class="center muted small">Nächste Woche geht es weiter, ganz in deinem Tempo. 💜</p>
+      <div class="actions"><button class="btn" data-m="ok">Schließen</button></div>`, (el) => {
+      el.querySelector('[data-m=ok]').onclick = () => { closeModal(); if (wk === weekKey()) setSettings({ reviewSeen: wk }); };
+    });
   }
 
   function isDueToday(q) {
@@ -1599,6 +1660,7 @@
     }
 
     html += dayCards();
+    html += reviewCard();
     html += diffSuggestionCard();
 
     if (!quests.length) {
@@ -2320,6 +2382,7 @@
         break;
       }
       case 'edit-quest': if (state.quests[id]) questEditor(state.quests[id]); break;
+      case 'review': showReview(); break;
       case 'diff-yes': case 'diff-no': {
         const q = state.quests[id], to = t.dataset.to;
         if (!q || !DIFF[to]) break;
@@ -2748,5 +2811,5 @@
   });
 
   // Für Tests im Browser erreichbar
-  window.__questbuch = { get state() { return state; }, levelInfo, computeStats, merge, completeQuest, questPrompt, totals };
+  window.__questbuch = { get state() { return state; }, levelInfo, computeStats, merge, completeQuest, questPrompt, totals, showReview, weekReview };
 })();
