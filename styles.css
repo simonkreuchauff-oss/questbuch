@@ -521,3 +521,7 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 .mon-ico { overflow: hidden; }
 .mon-ico img { display: block; }
 .flog .ln.loot { justify-content: center; font-weight: 800; color: #9c3b33; text-align: center; padding-top: 4px; }
+
+/* Lange Namen in der Sammlung trennen statt über den Rand laufen lassen */
+.tile { min-width: 0; }
+.tile .nm { display: block; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }

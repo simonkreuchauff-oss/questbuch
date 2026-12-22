@@ -80,7 +80,7 @@
     { id: 'chime',     e: '🎐', n: 'Windspiel',           r: 'rare',   d: 'Klingt nach Sommer und offenen Fenstern.' },
     { id: 'shield',    e: '🛡️', n: 'Holzschild',          r: 'rare',   d: 'Schützt vor zu strengen Gedanken.' },
     { id: 'owl',       e: '🦉', n: 'Eulenfreundin',       r: 'epic',   d: 'Eine weise Begleiterin auf deiner Reise.' },
-    { id: 'rainbow',   e: '🌈', n: 'Regenbogensplitter',  r: 'epic',   d: 'Nach jedem Regen kommt etwas Buntes.' },
+    { id: 'rainbow',   e: '🌈', n: 'Regenbogen\u00ADsplitter',  r: 'epic',   d: 'Nach jedem Regen kommt etwas Buntes.' },
     { id: 'book',      e: '📖', n: 'Buch der Weisheit',   r: 'epic',   d: 'Jede Seite: ein Tag, den du gemeistert hast.' },
     { id: 'lantern',   e: '🏮', n: 'Laterne',             r: 'epic',   d: 'Leuchtet den Weg, auch wenn er neblig ist.' },
     { id: 'fox',       e: '🐱', n: 'Katzengefährte',       r: 'epic',   d: 'Schlau, treu und immer an deiner Seite.' },
@@ -121,7 +121,7 @@
     { id: 'week1',  e: '📅', n: 'Wochenwerk',           d: 'Die erste Wochen-Quest erledigt.',           c: s => (s.type.weekly || 0) >= 1 },
     { id: 'daily30',e: '🔁', n: 'Routine',              d: '30 tägliche Quests erledigt.',               c: s => (s.type.daily || 0) >= 30 },
     { id: 'hard',   e: '⚔️', n: 'Mutig',                d: 'Eine schwere oder epische Quest erledigt.',  c: s => (s.diff.hard || 0) + (s.diff.epic || 0) >= 1 },
-    { id: 'epic',   e: '🐉', n: 'Drachenbezwingerin',   d: 'Eine epische Quest erledigt.',               c: s => (s.diff.epic || 0) >= 1 },
+    { id: 'epic',   e: '🐉', n: 'Drachen\u00ADbezwingerin',   d: 'Eine epische Quest erledigt.',               c: s => (s.diff.epic || 0) >= 1 },
     { id: 'early',  e: '🌅', n: 'Frühaufsteherin',      d: 'Eine Quest vor 9 Uhr erledigt.',             c: s => s.early },
     { id: 'busy',   e: '⚡', n: 'Volle Kraft',          d: '5 Quests an einem Tag erledigt.',            c: s => s.maxDay >= 5 },
     { id: 'items5', e: '🎒', n: 'Sammlerin',            d: '5 verschiedene Gegenstände gefunden.',       c: s => s.uniqueItems >= 5 },
@@ -1142,7 +1142,7 @@
     if (collectionView === 'ach') {
       html += `<div class="grid">` + ACHIEVEMENTS.map(a => {
         const u = state.achievements[a.id] && !state.achievements[a.id].deleted;
-        return `<div class="tile ${u ? '' : 'locked'}" data-action="show-ach" data-id="${a.id}"><span class="em">${u ? achIcon(a, 44) : '🔒'}</span><span class="nm">${esc(a.n)}</span></div>`;
+        return `<div class="tile ${u ? '' : 'locked'}" data-action="show-ach" data-id="${a.id}"><span class="em">${u ? achIcon(a, 56) : '🔒'}</span><span class="nm">${esc(a.n)}</span></div>`;
       }).join('') + `</div>`;
     } else {
       html += `<div class="grid">` + ITEMS.map(i => {

@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v13`.*
+*Stand: Version `questbuch-v14`.*
 
 ## 1. Worum es geht
 
@@ -129,7 +129,7 @@ state = {
 ## 6. Aussehen
 
 - **Taverne bei Nacht:** Holzhintergrund, Pergament-Karten mit dicker dunkler Kontur und Sticker-Schatten, Banner als Überschriften, Wachssiegel als Haken, goldene Knöpfe, Holz-Tableiste, W20 im Kampf.
-- **Icons** (`icons.js`): Aurora-ähnliche Linien- und Flächenzeichnungen, sitzen auf **dunklen Plätzen**, weil sie hell sind. `qbIcon(kind, id, size)` mit `item`, `ach`, `ui`, `gear`, `pot`; `qbAvatar` für die 12 Avatare; `qbMon` für Monster (Bild aus `images/monsters/`, sonst SVG).
+- **Icons** (`icons.js`): eigene Zeichnungen im Stil der Taverne auf einer Fläche von 64 × 64: dunkle Kontur (`#2b170b`), Licht von links oben, Schatten rechts, echte Materialien (Holz, Messing, Stahl, Leder). Erfolge sind goldene Medaillen mit Motiv. Die UI-Symbole bleiben einfache Linien (24 × 24), weil sie klein gezeigt werden. Icons liegen auf **dunklen Plätzen**, der farbige Schein zeigt die Seltenheit. `qbIcon(kind, id, size)` mit `item`, `ach`, `ui`, `gear`, `pot`; `qbAvatar` für die 12 Avatare; `qbMon` für Monster (Bild aus `images/monsters/`, sonst SVG).
 - Das Charakterbild lädt die Nutzerin selbst hoch und passt es im Editor ein (Verschieben und Zoomen); es bleibt im Zustand, nicht im Repository.
 
 ## 7. Stand
@@ -164,6 +164,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v14:** Alle Fundstücke, Ausrüstung, Tränke, Erfolge und Avatare neu gezeichnet (88 Icons).
 - **v13:** Einträge verschiedener Konten auf einem Gerät werden getrennt gespeichert, Übernahme von Einträgen ohne Konto nur nach Rückfrage.
 - **v12:** Kleine Schritte in Quests; einstellbarer Tageswechsel.
 - **v11:** Supabase-Bibliothek fest eingebunden (`lib/`) statt von jsdelivr; „Passwort ändern“ im Profil; README mit Anleitung für neue Leute.
