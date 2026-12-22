@@ -1089,7 +1089,7 @@
     const pid = currentPet(), pname = petName(pid);
     openModal(`<div class="fight">
         <div class="fgroup">
-          <div class="fcol"><div class="portrait small cls-${ps.cls}">${img ? `<img src="${img}" alt="">` : ico('ui', 'c-' + ps.cls, 36)}</div><b>${esc(state.settings.name || 'Du')}</b>
+          <div class="fcol"><div class="portrait small cls-${ps.cls}">${img ? `<img src="${img}" alt="">` : myAvatar() === 'look' ? avatarIcon('look', 56) : ico('ui', 'c-' + ps.cls, 36)}</div><b>${esc(state.settings.name || 'Du')}</b>
             <div class="hpbar"><div id="f-php" style="width:100%"></div></div><small id="f-phpt">${ps.maxHp} / ${ps.maxHp}</small></div>
           ${pst ? `<div class="fcol"><div class="portrait small pet">${petPortrait(pid, 56)}</div><b>${esc(pname)}</b>
             <div class="hpbar c"><div id="f-chp" style="width:100%"></div></div><small id="f-chpt">${pst.maxHp} / ${pst.maxHp}</small></div>` : ''}
