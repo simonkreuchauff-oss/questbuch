@@ -126,7 +126,8 @@
   const itemIcon = (i, size) => ico('item', i.id, size) || i.e;
   const achIcon = (a, size) => ico('ach', a.id, size) || a.e;
   const diffIcon = (k) => ico('ui', 'd-' + k, 16) || (DIFF[k] || DIFF.easy).icon;
-  const avatarIcon = (e, size) => (window.qbAvatar && window.qbAvatar(e, size)) || esc(e);
+  // 'look' ist der selbst gestaltete Charakter (charmaker.js), als Brustbild
+  const avatarIcon = (e, size) => e === 'look' && window.QB_CHAR ? window.QB_CHAR.svg(lookOf(), size, 'bust') : (window.qbAvatar && window.qbAvatar(e, size)) || esc(e);
   const srcIcon = (k) => ico('ui', k, 16) || (SOURCES[k] || SOURCES.self).icon;
 
   const ACH_BONUS = 10; // Münzen pro Erfolg
@@ -427,6 +428,7 @@
   const canHangHere = (r) => houseArea === 'room' && HO.canHang(r);
   const START_SHELF = { id: 'start-shelf', kind: 'furn', ref: 'shelf', u: 2.5, v: 0, dir: 0 }; // das erste Regal gehört allen
   const HOME_PET = 'home-pet';
+  const HOME_ME = 'home-me'; // der eigene Charakter (charmaker.js), steht da, sobald er gestaltet ist
   const HOUSE_CATS = { furn: 'Möbel', plant: 'Pflanzen', item: 'Fundstücke', tro: 'Trophäen' };
   const LOOK_CATS = { wall: 'Tapeten', floor: 'Böden' };
   const lookOwned = (id) => !!HO.LOOKS[id] && (!HO.LOOKS[id].price || alive('furniture').some(x => x.itemId === id));
@@ -457,18 +459,21 @@
     }
     return out;
   }
-  const houseName = (r) => r.kind === 'furn' ? HO.FURN[r.ref].n : r.kind === 'tro' ? AR.TROPHIES[r.ref].n
+  const houseName = (r) => r.kind === 'me' ? (state.settings.name || defaultName()) : r.kind === 'furn' ? HO.FURN[r.ref].n : r.kind === 'tro' ? AR.TROPHIES[r.ref].n
     : r.kind === 'plant' ? HO.PLANTS[state.plants[r.ref].kind].n : PETS.includes(r.ref) ? petName(r.ref) : ITEM_BY_ID[r.ref].n;
   // Was im Zimmer steht. Sachen, die es nicht mehr gibt (z. B. nach „Rückgängig“), werden übersprungen.
   // Alles, was aufgestellt ist, in Zimmer und Garten zusammen (zum Zählen)
   function housePlacedAll() {
-    const own = {}, all = alive('house').filter(r => r.id !== HOME_PET);
+    const own = {}, all = alive('house').filter(r => r.id !== HOME_PET && r.id !== HOME_ME);
     if (!state.house[START_SHELF.id]) all.unshift(START_SHELF);
     Object.keys(HOUSE_CATS).forEach(k => { own[k] = { ...houseOwned(k) }; });
     const list = all.filter(r => own[r.kind] && own[r.kind][r.ref]-- > 0 && (r.kind !== 'furn' || isGardenFurn(r.ref) === (areaOf(r) === 'garden')));
     // Der aktuelle Gefährte wohnt immer hier. Wer noch keinen Platz für ihn ausgesucht hat, findet ihn im Zimmer auf dem Boden.
     const pet = currentPet(), spot = state.house[HOME_PET];
     if (!list.some(r => r.kind === 'item' && r.ref === pet)) list.push({ ...(spot && !spot.deleted ? spot : HO.freeSpot(list.filter(r => areaOf(r) === 'room'))), id: HOME_PET, kind: 'item', ref: pet });
+    // Der eigene Charakter wohnt auch hier
+    const me = state.house[HOME_ME];
+    if (CH && state.settings.avatar === 'look') list.push({ ...(me && !me.deleted ? me : HO.freeSpot(list.filter(r => areaOf(r) === 'room'))), id: HOME_ME, kind: 'me', ref: 'me' });
     // Steht das Möbel nicht mehr da, kommt die Sache darauf auf den Boden
     return list.map(r => r.on && !list.some(x => x.id === r.on) ? { ...r, on: undefined, slot: undefined } : r);
   }
@@ -523,7 +528,7 @@
   }
   // Knöpfe für das ausgewählte Stück (unter dem Zimmer und direkt daneben)
   function houseSelButtons(sel) {
-    const pet = sel.kind === 'item' && sel.ref === currentPet();
+    const pet = (sel.kind === 'item' && sel.ref === currentPet()) || sel.kind === 'me';
     return (sel.kind === 'furn' ? '<button class="btn small secondary" data-action="home-turn">Drehen</button>' : '') +
       (canHangHere(sel) ? `<button class="btn small secondary" data-action="home-hang">${sel.hang ? 'Abnehmen' : 'Aufhängen'}</button>` : '') +
       (sel.kind !== 'furn' ? `<button class="btn small secondary" data-action="home-move">${houseArea === 'garden' ? 'Ins Zimmer' : 'In den Garten'}</button>` : '') +
@@ -543,7 +548,7 @@
   }
   function houseStore(id) {
     const list = housePlaced(), r = list.find(x => x.id === (id || houseSel));
-    if (!r) return;
+    if (!r || r.kind === 'me') return;
     if (!state.house[r.id]) saveSpot(r);
     list.filter(x => x.id === r.id || x.on === r.id).forEach(x => remove('house', x.id));
     houseSel = '';
@@ -606,7 +611,7 @@
     const box = $('#room').getBoundingClientRect();
     d.out = !(d.r.kind === 'item' && d.r.ref === currentPet()) && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
     d.g.classList.toggle('out', d.out);
-    const s = d.r.kind === 'furn' || d.r.hang ? null : HO.nearSlot(d.list, d.r, x, y);
+    const s = d.r.kind === 'furn' || d.r.kind === 'me' || d.r.hang ? null : HO.nearSlot(d.list, d.r, x, y);
     d.next = s ? { ...d.r, on: s.on, slot: s.slot } : HO.place(d.r, x, y);
     const q = s ? [s.x, s.y] : HO.anchor(d.next);
     d.g.setAttribute('transform', `translate(${q[0]} ${q[1]})`);
@@ -747,6 +752,99 @@
     commit();
     toast(`${it.name} gekauft ✓`, 'Anlegen kannst du es in der Arena.');
   }
+  // -------------------------------------------------------------------
+  //  Charakter gestalten (charmaker.js): Aussehen in settings.look, settings.avatar = 'look'
+  //  Gekaufte und gefundene Kleidung liegt wie Ausrüstung in state.gear (id „w-slot-teil“, zählt bei den Ausgaben mit).
+  //  Arena-Teile gibt es mit der passenden Ausrüstung, Jahreszeit-Teile mit erledigten Quests in der Jahreszeit.
+  // -------------------------------------------------------------------
+  const CH = window.QB_CHAR || null;
+  let charEdit = false, charSlot = 'face';
+  const WEAR_SHARE = 0.25; // Chance auf ein Kleidungsstück im Verhältnis zur Fund-Chance
+  const lookOf = () => CH ? CH.fill(state.settings.look, gender()) : null;
+  const wearKey = (slot, id) => 'w-' + slot + '-' + id;
+  const partOf = (slot, id) => CH && CH.PARTS[slot] && CH.PARTS[slot].find(p => p.id === id);
+  const shopWear = () => CH ? Object.keys(CH.PARTS).flatMap(slot => CH.PARTS[slot].filter(p => p.get && p.get.price).map(p => ({ slot, p }))) : [];
+  // Erledigte Quests je Jahreszeit, über alle Jahre gezählt
+  function seasonCounts() {
+    const n = { winter: 0, spring: 0, summer: 0, autumn: 0 };
+    alive('completions').forEach(c => { const m = +String(c.date || '').slice(5, 7); if (m) n[CH.seasonOf(m)]++; });
+    return n;
+  }
+  function wearOwned(slot, p, sc) {
+    const g = p.get;
+    if (!g) return true;
+    if (g.price) return gearOwned(wearKey(slot, p.id));
+    if (g.gear) return gearOwned(g.gear);
+    if (g.season) return (sc || seasonCounts())[g.season] >= g.need;
+    return false;
+  }
+  function wearHint(p, sc) {
+    const g = p.get;
+    if (g.price) return playerLevel() >= g.lvl ? g.price + ' 🪙' : 'ab Level ' + g.lvl;
+    if (g.gear) return '⚔️ Arena';
+    return CH.SEASONS[g.season].icon + ' ' + Math.min(sc[g.season], g.need) + '/' + g.need;
+  }
+  const wearOn = (patch) => setSettings({ look: { ...lookOf(), ...patch }, avatar: 'look' });
+  function wearPick(slot, id) {
+    const p = partOf(slot, id);
+    if (!p) return;
+    const sc = seasonCounts(), g = p.get;
+    if (wearOwned(slot, p, sc)) { wearOn({ [slot]: id }); return; }
+    if (g.price) { buyWear(slot, id); return; }
+    if (g.gear) { const it = AR && AR.GEAR[g.gear]; toast(`${p.n}: kommt mit ${it ? '„' + it.name + '“' : 'Ausrüstung'} aus der Arena`, 'Die gibt es im Laden oder als Beute nach Siegen.'); return; }
+    const S = CH.SEASONS[g.season], left = g.need - sc[g.season];
+    toast(`${S.icon} ${S.n}-Bonus`, `Noch ${left} ${left === 1 ? 'Quest' : 'Quests'} im ${S.n}, dann gehört dir „${p.n}“.`);
+  }
+  function buyWear(slot, id) {
+    const p = partOf(slot, id);
+    if (!p || !p.get || !p.get.price || gearOwned(wearKey(slot, id))) return;
+    if (playerLevel() < p.get.lvl) { toast(`Gibt es ab Level ${p.get.lvl}`, 'Mit jeder Quest kommst du näher.'); return; }
+    const { coins } = totals();
+    if (coins < p.get.price) { toast(`Noch ${p.get.price - coins} 🪙 bis dahin`, 'Du schaffst das!'); return; }
+    confirmDialog(`„${p.n}“ für ${p.get.price} 🪙 kaufen?`, 'Kaufen', () => {
+      const k = wearKey(slot, id);
+      put('gear', { id: k, itemId: k, ts: now(), cost: p.get.price, source: 'shop' });
+      wearOn({ [slot]: id });
+      toast(`${p.n} ✓`, 'Schon angezogen. Ändern kannst du es unter Profil → Charakter gestalten.');
+    });
+  }
+  // Zufälliges Aussehen aus allem, was schon da ist
+  function wearDice() {
+    const sc = seasonCounts(), o = {};
+    ['face', 'hair', 'top', 'bottom', 'coat', 'hat', 'neck', 'shoes', 'item', 'glasses'].forEach(slot => {
+      const own = CH.PARTS[slot].filter(p => wearOwned(slot, p, sc));
+      o[slot] = pick(slot === 'hat' || slot === 'coat' || slot === 'neck' || slot === 'glasses' ? [...own, CH.PARTS[slot][0], CH.PARTS[slot][0]] : own).id;
+    });
+    ['topCol', 'bottomCol', 'coatCol', 'hatCol', 'neckCol', 'shoesCol'].forEach(k => { o[k] = pick(CH.COLORS.cloth); });
+    wearOn(o);
+  }
+  function viewCharMaker() {
+    const o = lookOf(), sc = seasonCounts(), cur = CH.SLOTS.find(s => s.id === charSlot) || CH.SLOTS[0];
+    const crop = { face: 'head', hair: 'bust', hat: 'bust', neck: 'bust', glasses: 'head', beard: 'head' };
+    const tile = (slot, p) => {
+      const own = wearOwned(slot, p, sc), on = o[slot] === p.id;
+      return `<button class="wtile${on ? ' on' : ''}${own ? '' : ' locked'}" data-action="wear" data-slot="${slot}" data-id="${p.id}" aria-label="${esc(p.n)}${own ? '' : ' (noch nicht freigeschaltet)'}">${CH.svg({ ...o, [slot]: p.id }, 66, crop[slot] || 'full')}<span>${esc(p.n)}</span>${own ? '' : `<small class="wlock">${wearHint(p, sc)}</small>`}</button>`;
+    };
+    const grid = (slot) => `<div class="wgrid">${CH.PARTS[slot].map(p => tile(slot, p)).join('')}</div>`;
+    const swatches = (key, pal) => `<div class="swatches">${CH.COLORS[pal].map(c => `<button class="swatch${o[key] === c ? ' on' : ''}" style="background:${c}" data-action="wear-col" data-key="${key}" data-c="${c}" aria-label="Farbe"></button>`).join('')}</div>`;
+    let body;
+    if (cur.id === 'face') body = `<span class="lbl">Hautton</span>${swatches('skin', 'skin')}<span class="lbl">Ausdruck</span>${grid('face')}<span class="lbl">Bart</span>${grid('beard')}<span class="lbl">Brille</span>${grid('glasses')}`;
+    else body = (cur.col && !(CH.FIXED[cur.id] || {})[o[cur.id]] ? `<span class="lbl">Farbe</span>${swatches(cur.col, cur.pal || 'cloth')}` : '') + `<span class="lbl">${cur.label}</span>${grid(cur.id)}`;
+    const season = CH.seasonOf(new Date().getMonth() + 1), S = CH.SEASONS[season];
+    const sParts = [];
+    Object.keys(CH.PARTS).forEach(slot => CH.PARTS[slot].forEach(p => { if (p.get && p.get.season === season) sParts.push({ slot, p }); }));
+    sParts.sort((a, b) => a.p.get.need - b.p.get.need);
+    return `<div class="greeting"><h1>Charakter gestalten</h1><p>Alles wird sofort gespeichert.</p></div>
+      <div class="card cm-stage">${CH.svg(o, 200, 'full')}
+        <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button class="btn small secondary" data-action="wear-dice">🎲 Würfeln</button><button class="btn small" data-action="char-done">Fertig</button></div></div>
+      <div class="chips cm-tabs">${CH.SLOTS.map(s => `<button class="chipbtn${s.id === cur.id ? ' active' : ''}" data-action="wear-tab" data-id="${s.id}">${s.label}</button>`).join('')}</div>
+      <div class="card">${body}</div>
+      <h2 class="section">${S.icon} ${S.n}-Bonus</h2>
+      <div class="card"><div class="muted small">Jede erledigte Quest im ${S.n} zählt. Bisher: <b>${sc[season]}</b>. Was frei wird, bleibt dir für immer.</div>
+        ${sParts.map(({ slot, p }) => { const own = sc[season] >= p.get.need; return `<div class="row cm-season"><span>${CH.svg({ ...o, [slot]: p.id }, 44, slot === 'hat' || slot === 'glasses' ? 'bust' : 'full')}</span><div class="grow"><b>${esc(p.n)}</b><div class="xpbar"><div style="width:${Math.min(100, Math.round(sc[season] / p.get.need * 100))}%"></div></div></div><small class="muted">${own ? 'gehört dir ✓' : sc[season] + '/' + p.get.need}</small></div>`; }).join('')}</div>
+      <p class="hint center">Mehr gibt es im Laden, manchmal als Fund nach einer Quest, und Rüstung und Waffen kommen mit deiner Arena-Ausrüstung.</p>`;
+  }
+
   function buyPotion(id) {
     const p = AR.POTIONS[id];
     if (!p) return;
@@ -778,6 +876,10 @@
     if (!g) return ico('item', id, size);
     const d = window.qbPetDress ? window.qbPetDress(id, petEquipOf(id)) : { back: '', front: '' };
     return `<svg class="qbi" viewBox="${g.vb}" width="${size}" height="${size}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d.back}${g.s}${d.front}</svg>`;
+  }
+  if (HO && CH) { // eigener Charakter im Zimmer: stehend, nachts schlafend (im Bett nur der Kopf)
+    HO.meArt = (asleep) => ({ vb: CH.VB.room, s: CH.draw(lookOf(), { asleep }) + (asleep ? '<text class="zzz" x="96" y="40">z</text><text class="zzz b" x="108" y="24">z</text>' : '') });
+    HO.meHead = () => ({ vb: CH.VB.head, s: CH.head(lookOf(), true) });
   }
   if (HO) HO.petDress = (ref) => window.qbPetDress ? window.qbPetDress(ref, petEquipOf(ref)) : { back: '', front: '' };
   const petPortrait = (id, size) => petImg(id) ? `<img src="${petImg(id)}" alt="">` : petArt(id, Math.round(size * 0.7));
@@ -1517,6 +1619,16 @@
         events.push({ kind: 'furn', furn: it });
       }
     }
+    // Und manchmal ein Kleidungsstück aus dem Laden, das noch fehlt
+    if (CH && Math.random() < (DROP_CHANCE[q.difficulty] ?? 0.1) * WEAR_SHARE) {
+      const open = shopWear().filter(w => !gearOwned(wearKey(w.slot, w.p.id)));
+      if (open.length) {
+        const w = pick(open), k = wearKey(w.slot, w.p.id);
+        put('gear', { id: k, itemId: k, ts, cost: 0, source: 'quest' });
+        c.wearId = k;
+        events.push({ kind: 'wear', slot: w.slot, part: w.p });
+      }
+    }
     put('completions', c);
     const after = levelInfo(totals().xp).level;
     for (let L = before + 1; L <= after; L++) {
@@ -1548,6 +1660,7 @@
     remove('completions', c.id);
     if (c.dropId) remove('drops', c.dropId);
     if (c.furnId) remove('furniture', c.furnId);
+    if (c.wearId) remove('gear', c.wearId);
     commit();
     toast('Rückgängig gemacht');
   }
@@ -1603,6 +1716,7 @@
   let collectionView = 'home';
 
   function render() {
+    if (tab !== 'profile') charEdit = false;
     if (houseDrag) { renderHero(); return; } // nicht mitten im Ziehen neu zeichnen
     renderHero();
     const v = $('#view');
@@ -1817,6 +1931,12 @@
       const furnRow = (it, locked) => `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
           <div class="grow"><b>${it.n}</b> <small class="muted">im Besitz: ${furnCount(it.id)}</small><div class="muted small">${it.d}</div></div>
           ${locked ? lockTag(it.id) : `<button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="buy-furn" data-id="${it.id}">${it.price} ${coin}</button>`}</div>`;
+      if (CH) html += `<h2 class="section">Kleiderschrank</h2>` + shopWear().sort((a, b) => a.p.get.lvl - b.p.get.lvl || a.p.get.price - b.p.get.price).map(({ slot, p }) => {
+        const own = gearOwned(wearKey(slot, p.id)), locked = !own && playerLevel() < p.get.lvl;
+        return `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate">${CH.svg({ ...lookOf(), [slot]: p.id }, 54, slot === 'hat' || slot === 'neck' ? 'bust' : 'full')}</div>
+          <div class="grow"><b>${esc(p.n)}</b><div class="muted small">${CH.SLOTS.find(s => s.id === slot).label} für deinen Charakter</div></div>
+          ${locked ? `<span class="locktag">ab Level ${p.get.lvl}</span>` : own ? '<span class="muted small">gehört dir ✓</span>' : `<button class="btn small ${coins < p.get.price ? 'secondary' : ''}" data-action="wear-buy" data-slot="${slot}" data-id="${p.id}">${p.get.price} ${coin}</button>`}</div>`;
+      }).join('') + '<p class="hint center">Mehr zum Anziehen gibt es mit Arena-Ausrüstung und als Jahreszeit-Bonus. <button class="linkbtn small" data-action="char-open">Charakter gestalten</button></p>';
       if (HO.GARDEN) html += `<h2 class="section">Garten</h2>` + shopShelf(byPrice(HO.FURN).filter(it => it.garden), () => false, furnRow);
       html += `<h2 class="section">Möbel</h2>` + shopShelf(byPrice(HO.FURN).filter(it => !it.garden), () => false, (it, locked) => `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
           <div class="grow"><b>${it.n}</b> <small class="muted">im Besitz: ${furnCount(it.id)}</small><div class="muted small">${it.d}</div></div>
@@ -1869,6 +1989,7 @@
   }
 
   function viewProfile() {
+    if (charEdit && CH) return viewCharMaker();
     const s = computeStats();
     const st = streaks();
     let html = `<h2 class="section" style="margin-top:18px">Profil</h2>
@@ -1877,7 +1998,8 @@
         <span class="lbl">Anrede</span>
         <div class="chips">${Object.entries(GENDERS).map(([k, l]) => `<button class="chipbtn ${gender() === k ? 'active' : ''}" data-action="gender" data-g="${k}">${l} · ${esc(TITLES[3][{ f: 1, m: 2, n: 3 }[k]])}</button>`).join('')}</div>
         <span class="lbl" style="display:block;margin-top:12px">Avatar</span>
-        <div class="chips">${avatarList().map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${avatarIcon(a, 34)}</button>`).join('')}</div>
+        <div class="chips">${CH ? `<button class="chipbtn avatar-pick ${state.settings.avatar === 'look' ? 'active' : ''}" data-action="avatar" data-a="look" aria-label="Eigener Charakter">${avatarIcon('look', 34)}</button>` : ''}${avatarList().map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${avatarIcon(a, 34)}</button>`).join('')}</div>
+        ${CH ? '<button class="btn small" data-action="char-open" style="margin-top:10px">✂️ Charakter gestalten</button>' : ''}
       </div>
       ${aboutCards()}
       ${optionsCard()}
@@ -2350,6 +2472,9 @@
     } else if (ev.kind === 'ach') {
       html = `<div class="celebrate"><p>Erfolg freigeschaltet!</p><span class="big">${achIcon(ev.ach, 80)}</span>
         <h3>${esc(ev.ach.n)}</h3><p>${esc(ev.ach.d)}</p><p class="coins">+${ACH_BONUS} ${ico('ui', 'coin', 16) || '🪙'}</p></div>`;
+    } else if (ev.kind === 'wear') {
+      html = `<div class="celebrate"><p>Du hast etwas zum Anziehen gefunden!</p><span class="big">${CH.svg({ ...lookOf(), [ev.slot]: ev.part.id }, 130, 'full')}</span>
+        <h3>${esc(ev.part.n)}</h3><p class="muted small">Anziehen kannst du es unter Profil → Charakter gestalten.</p></div>`;
     } else if (ev.kind === 'furn') {
       html = `<div class="celebrate"><p>Du hast ein Möbelstück gefunden!</p><span class="big">${ico('furn', ev.furn.id, 110)}</span>
         <h3>${esc(ev.furn.n)}</h3><div class="rarity r-${ev.furn.r}">${RARITY[ev.furn.r].label}</div>
@@ -2513,6 +2638,13 @@
       case 'fight': startFight(t.dataset.stage); break;
       case 'buy-gear': buyGear(id); break;
       case 'buy-potion': buyPotion(id); break;
+      case 'char-open': charEdit = true; tab = 'profile'; render(); window.scrollTo(0, 0); break;
+      case 'char-done': charEdit = false; render(); window.scrollTo(0, 0); break;
+      case 'wear-tab': charSlot = id; render(); break;
+      case 'wear': wearPick(t.dataset.slot, id); break;
+      case 'wear-col': if (/^#[0-9a-f]{6}$/i.test(t.dataset.c) && /^(skin|hairCol|topCol|bottomCol|coatCol|hatCol|neckCol|shoesCol)$/.test(t.dataset.key)) wearOn({ [t.dataset.key]: t.dataset.c }); break;
+      case 'wear-dice': wearDice(); break;
+      case 'wear-buy': buyWear(t.dataset.slot, id); break;
       case 'pet-equip': {
         const it = AR && AR.GEAR[t.dataset.item], pet = currentPet();
         if (!it || !it.pet || !gearOwned(it.id)) break;

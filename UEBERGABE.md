@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v29`.*
+*Stand: Version `questbuch-v30`.*
 
 ## 1. Worum es geht
 
@@ -40,6 +40,7 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 | `icons.js` | alle gezeichneten SVG-Icons (`window.qbIcon`, `qbAvatar`, `qbMon`) und die Monsterbilder-Anbindung |
 | `garden.js` | Garten: Hintergrund und Gartensachen (als `furn` mit `garden: 1`), trägt sich über `qbAddRaw` in die Zeichnungen ein |
 | `petgear.js` | Ausrüstung für den Gefährten (Halsband, Umhang, Kopf): Werte in `QB_ARENA.GEAR` (`pet: 1`), Zeichnungen und `qbPetDress` |
+| `charmaker.js` | Charakter-Erstellung: Ganzkörper-Figur aus Teilen (`QB_CHAR.PARTS`, `draw`, `head`, `svg` mit Ausschnitt full/bust/head/room), Farben, Jahreszeiten |
 | `config.js` | `window.QUEST_CONFIG = { supabaseUrl, supabaseAnonKey, appName, passwordReset, vapidPublicKey }` (nur öffentliche Schlüssel) |
 | `sw.js` | Offline-Speicher. **Bei Änderungen `CACHE` hochzählen und neue Dateien in `ASSETS` eintragen** |
 | `manifest.webmanifest`, `icons/` | Installation als App |
@@ -188,13 +189,14 @@ state = {
 - Vor größeren Funktionen **erst Rückfragen stellen**, dann bauen.
 - Nur betroffene Stellen zeigen oder ändern, nicht ganze Dateien neu ausgeben.
 - Nach Änderungen: `CACHE` in `sw.js` hochzählen, neue Dateien in `ASSETS` eintragen.
-- Dateien kommen per Web-Upload auf GitHub. Das Repository ist öffentlich, also **keine persönlichen Angaben** in Dateien oder Commit-Texten.
+- Änderungen kommen per git auf GitHub (Arbeitskopie lokal, ausführliche Commit-Texte auf Deutsch). Das Repository ist öffentlich, also **keine persönlichen Angaben** in Dateien oder Commit-Texten.
 - Neue Texte: warm, kurz, auf Deutsch.
 
 ## 10. Änderungsprotokoll
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v30:** Charakter gestalten (`charmaker.js`): eigene Ganzkörper-Figur mit Hautton, 7 Ausdrücken, Bart, Brille, 8 Frisuren in 13 Haarfarben, Oberteil, Unterteil, Jacke, Kopf, Hals, Schuhen (Kleidung in 14 Farben) und einem Gegenstand in der Hand. Aussehen in `settings.look`, aktiv mit `settings.avatar = 'look'` (Brustbild in Kopfzeile, Profil, Arena). Seite über Profil → „Charakter gestalten“ (Würfeln, alles sofort gespeichert). Freischalten: Grundset frei; Laden-Teile („Kleiderschrank“, mit Level) liegen in `gear` als `w-slot-teil` und kommen auch als Fund nach Quests (`WEAR_SHARE`, `c.wearId`, Rückgängig entfernt sie); Arena-Teile (Kettenhemd, Helm, Schwert …) mit der passenden Ausrüstung im Besitz; Jahreszeit-Teile mit 10/25/50 erledigten Quests in der Jahreszeit (über alle Jahre gezählt, bleiben für immer). Die Figur steht im Zimmer oder Garten (`home-me`, `kind: 'me'`, verschiebbar, nicht auf Möbeln) und liegt nachts im Bett, wenn eins da ist (nur der Kopf auf dem Kissen, `sleeper()` in `house.js`).
 - **v29:** Ausrüstung für den Gefährten (`petgear.js`): neun Teile in drei Plätzen (Halsband, Umhang, Kopfschmuck), Bonuswerte über `derivePet(…, bonus)`, angelegt je Tier in `settings.petEquip[tier][slot]`. Im Laden unter „Für den Gefährten“, als Beute auf allen Arena-Stufen. Sichtbar am Bild im Zimmer, Garten, Profil und in der Arena (`qbPetDress` → `back` hinter, `front` vor dem Tier; Ankerpunkte je Tierart in `ANCHOR`).
 - **v28:** Garten als zweites Feld neben dem Zimmer (`garden.js`): Wiese mit Zaun, Hecke und Bäumen; neun Gartensachen (Trittsteine, Pilzkreis, Blumenbeet, Vogeltränke, Gartenlaterne, Gartenbank, Seerosenteich, Apfelbaum, Brunnen) als `furn` mit `garden: 1`, im Laden unter „Garten“ und als Fund nach Quests. Einträge im Garten haben `house.area = 'garden'`. Pflanzen, Fundstücke, Trophäen und der Gefährte lassen sich mit „In den Garten“ / „Ins Zimmer“ umziehen. Im Garten gibt es kein Aufhängen und keine Wandsachen. Flache Stücke (Teppich, Teich, Trittsteine) über `flat` in den Zeichendaten. `qbAddRaw` in `icons.js` nimmt Zeichnungen aus anderen Dateien auf.
 - **v27:** Wochenrückblick: sonntags ab 18 Uhr (bis zum Tageswechsel) Karte auf „Heute“, Ansicht mit Quests, XP, stärkstem Tag, Wochenzielen, Funden, Erfolgen, Trinken und Ruhetagen (``weekReview()``, alles berechnet). Gesehen: ``settings.reviewSeen``. Push sonntags 18 Uhr über ``settings.push.reviewOn`` (Standard an). **Supabase-Funktion neu bereitstellen.**

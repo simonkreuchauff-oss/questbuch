@@ -1,8 +1,8 @@
 // Service Worker: macht die App offline nutzbar.
 // Bei jeder Änderung an den App-Dateien die Versionsnummer erhöhen.
-const CACHE = 'questbuch-v29';
+const CACHE = 'questbuch-v30';
 const ASSETS = [
-  './', './index.html', './styles.css', './app.js', './icons.js', './arena.js', './petgear.js', './house.js', './garden.js', './images/monsters/goblin.webp', './images/monsters/wolf.webp', './images/monsters/troll.webp', './fonts/fraunces-800.woff2', './fonts/nunito-600.woff2', './fonts/nunito-800.woff2', './config.js', './lib/supabase-2.121.0.js',
+  './', './index.html', './styles.css', './app.js', './icons.js', './arena.js', './petgear.js', './charmaker.js', './house.js', './garden.js', './images/monsters/goblin.webp', './images/monsters/wolf.webp', './images/monsters/troll.webp', './fonts/fraunces-800.woff2', './fonts/nunito-600.woff2', './fonts/nunito-800.woff2', './config.js', './lib/supabase-2.121.0.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './icons/apple-touch-icon.png', './icons/favicon.png'
 ];

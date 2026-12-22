@@ -181,7 +181,7 @@
   }
 
   function small(r, size, stageOf, asleep) {
-    var pet = isPet(r), g = pet ? window.qbRaw('pet', r.ref) : window.qbRaw(r.kind, r.kind === 'plant' ? stageOf(r.ref) : r.ref);
+    var pet = isPet(r), g = r.kind === 'me' ? (HOUSE.meArt ? HOUSE.meArt(asleep) : null) : pet ? window.qbRaw('pet', r.ref) : window.qbRaw(r.kind, r.kind === 'plant' ? stageOf(r.ref) : r.ref);
     var dress = pet && HOUSE.petDress ? HOUSE.petDress(r.ref) : { back: '', front: '' }; // Ausrüstung des Gefährten (petgear.js)
     if (pet) g = { vb: g.vb, s: '<g class="petbody' + (asleep ? ' asleep' : '') + '">' + dress.back + (asleep ? g.asleep : g.s) + dress.front + '</g>' + (asleep ? '<text class="zzz" x="52" y="24">z</text><text class="zzz b" x="60" y="12">z</text>' : '') };
     var h = hz(r);
@@ -210,10 +210,21 @@
       return '<g class="' + (front ? 'outer' : 'inner') + '"' + (d % 2 ? ' transform="scale(-1 1)"' : '') + '>' + q[x[0] + (front ? 'Back' : '')] + '</g>';
     }).join('');
   }
+  // Kopf auf dem Kissen und Bettdecke darüber, in Bildkoordinaten des Betts (Kopfteil an der Rückseite)
+  function sleeper(r) {
+    var d = dirOf(r), g = geo(r.ref), k = [[1, 0.62], [0.62, 1], [1, g.dv - 0.62], [g.dv - 0.62, 1]][d], c = p(k[0], k[1]), h = window.QB_HOUSE.meHead(), y = c[1] - 30;
+    var along = d % 2 ? [-12.5, 6.25] : [12.5, 6.25], q = d % 2 ? p(0, 0.5) : p(0.5, 0), x0 = c[0] - along[0] * 1.6, y0 = y + 14 - along[1] * 1.6;
+    return '<svg x="' + (c[0] - 17) + '" y="' + (y - 24) + '" width="34" height="34" viewBox="' + h.vb + '" overflow="visible">' + h.s + '</svg>' +
+      '<path d="M' + x0 + ' ' + y0 + 'l' + along[0] * 3.2 + ' ' + along[1] * 3.2 + 'l' + q[0] * 0.6 + ' ' + q[1] * 0.6 + 'l' + -along[0] * 3.2 + ' ' + -along[1] * 3.2 + 'z" fill="#f4f1ea" stroke="#2b170b" stroke-width="2"/>' +
+      '<text class="zzz" x="' + (c[0] + 10) + '" y="' + (y - 22) + '">z</text><text class="zzz b" x="' + (c[0] + 18) + '" y="' + (y - 34) + '">z</text>';
+  }
   function scene(list, sel, stageOf, label, view, look) {
     look = look || {};
     var by = {}; list.forEach(function (r) { by[r.id] = r; });
     var top = list.filter(function (r) { return !r.on || !by[r.on]; });
+    // Nachts liegt der eigene Charakter im Bett, wenn eins da ist: dann ist nur der Kopf auf dem Kissen zu sehen
+    var bed = look.asleep && HOUSE.meHead && top.some(function (r) { return r.kind === 'me'; }) ? top.filter(function (r) { return r.kind === 'furn' && r.ref === 'bed' && !r.hang; })[0] : null;
+    if (bed) top = top.filter(function (r) { return r.kind !== 'me'; });
     function draw(r, x, y, size) {
       var part = function (s) { return '<g' + (mirrored(r) ? ' transform="scale(-1 1)"' : '') + '>' + s + '</g>'; };
       var inner = r.kind === 'furn' ? part(side(r).s) : small(r, size, stageOf, look.asleep);
@@ -226,11 +237,12 @@
         list.filter(function (k) { return k.on === r.id && sl[k.slot]; }).sort(function (a, b) { return sl[a.slot][1] - sl[b.slot][1]; })
           .forEach(function (k) { var s = sl[k.slot]; inner += draw(k, mirrored(r) ? -s[0] : s[0], s[1], s[2] > 30 && (k.kind === 'plant' || isPet(k)) ? Math.max(42, s[2]) : s[2]); });
         if (side(r).over) inner += part(side(r).over);
+        if (bed && r.id === bed.id) inner += sleeper(r);
       }
       return '<g class="pl' + (r.id === sel ? ' sel' : '') + '" data-pid="' + r.id + '"' + (look.tap && isPet(r) ? ' data-action="pet-tap" data-pet="' + r.ref + '"' : '') + ' transform="translate(' + x + ' ' + y + ')"><title>' + label(r) + '</title>' + inner + '</g>';
     }
     var html = '';
-    top.filter(function (r) { return isWall(r) && !hiddenWall(r); }).concat(order(top.filter(function (r) { return !isWall(r); }))).forEach(function (r) { var a = anchor(r); html += draw(r, a[0], a[1], isPet(r) ? 54 : SIZE[r.kind]); });
+    top.filter(function (r) { return isWall(r) && !hiddenWall(r); }).concat(order(top.filter(function (r) { return !isWall(r); }))).forEach(function (r) { var a = anchor(r); html += draw(r, a[0], a[1], isPet(r) ? 54 : r.kind === 'me' ? 78 : SIZE[r.kind]); });
     // look.garden: Wiese mit Zaun statt Wänden, ohne Fenster und Tür (garden.js)
     if (look.garden) return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Garten">' + window.qbRaw('garden', 'bg') + html + '</svg>';
     return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Zimmer">' + background(view || 0, look) + html + fixed(view || 0, true) + '</svg>';
