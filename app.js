@@ -563,7 +563,7 @@
       })() : ''}</div>`;
     if (!houseEdit) {
       return html + `<div class="center"><button class="btn" data-action="home-edit">Einrichten</button></div>
-        <p class="hint center">Tippe deinen Gefährten ruhig mal an. Möbel, Tapeten und Böden gibt es im Laden, Möbel manchmal auch nach einer Quest.</p>`;
+        <p class="hint center">Tippe deinen Gefährten ruhig mal an. Möbel, Gartensachen, Tapeten und Böden gibt es im Laden, Möbel und Gartensachen manchmal auch nach einer Quest.</p>`;
     }
     const look = LOOK_CATS[houseCat], av = look ? [] : houseAvailable(houseCat);
     const looks = look && Object.values(HO.LOOKS).filter(x => x.kind === houseCat).map(x => {
@@ -719,6 +719,7 @@
     bow: 2, spear: 2, twig: 2, helm: 3, laurel: 3, wizhat: 3, amulet: 3, bracer: 3, horseshoe: 3, sword: 3, crossbow: 4, starwand: 4,
     cloak: 4, chain: 4, scale: 4, axe: 5, grimoire: 5, crown: 6, moonring: 6, tooth: 6, plate: 7,
     stones: 1, mushrooms: 2, flowerbed: 2, birdbath: 3, gardenlamp: 3, bench: 4, pond: 5, appletree: 6, fountain: 8,
+    bellcollar: 1, nightcap: 1, starcollar: 2, petcape: 2, rubycollar: 3, flowerwreath: 3, starcape: 4, herocape: 6, minicrown: 7,
     window: 2, lamp: 2, rug: 3, board: 3, table: 3, mirror: 4, chest: 4, shelf: 5, armchair: 5, bed: 6, desk: 6, aquarium: 7, clock: 8, piano: 9, fireplace: 10,
     'wall-stripes': 1, 'floor-dark': 2, 'wall-leaves': 3, 'wall-flowers': 4, 'floor-checker': 4, 'floor-stones': 5, 'wall-castle': 6, 'floor-moss': 7, 'wall-stars': 8
   };
@@ -763,8 +764,23 @@
   const petAllocOf = (id) => ({ ...ZERO(), ...((state.settings.petAlloc || {})[id] || {}) });
   const petPointsLeft = (id) => Math.max(0, (playerLevel() - 1) * AR.PET_POINTS_PER_LEVEL - sumOf(petAllocOf(id)));
   const petImg = (id) => safeImg((state.settings.petImg || {})[id]);
-  const petStats = () => { const id = currentPet(); return AR && AR.derivePet ? AR.derivePet(id, petAllocOf(id), playerLevel(), mealsFedToday() * MEAL_HP_PCT) : null; };
-  const petPortrait = (id, size) => petImg(id) ? `<img src="${petImg(id)}" alt="">` : ico('item', id, Math.round(size * 0.62));
+  // Ausrüstung des Gefährten (petgear.js): je Tier in settings.petEquip[tier][slot], nur was man besitzt
+  const petEquipOf = (id) => { const e = (state.settings.petEquip || {})[id] || {}, o = {}; Object.keys(e).forEach(k => { if (e[k] && gearOwned(e[k])) o[k] = e[k]; }); return o; };
+  function petGearBonus(id) {
+    const b = { sta: 0, agi: 0, int: 0, str: 0 };
+    Object.values(petEquipOf(id)).forEach(g => { const it = AR && AR.GEAR[g]; if (it) Object.keys(it.bonus).forEach(k => { b[k] += it.bonus[k]; }); });
+    return b;
+  }
+  const petStats = () => { const id = currentPet(); return AR && AR.derivePet ? AR.derivePet(id, petAllocOf(id), playerLevel(), mealsFedToday() * MEAL_HP_PCT, petGearBonus(id)) : null; };
+  // Gefährte mit angelegter Ausrüstung als Bild
+  function petArt(id, size) {
+    const g = window.qbRaw && window.qbRaw('pet', id);
+    if (!g) return ico('item', id, size);
+    const d = window.qbPetDress ? window.qbPetDress(id, petEquipOf(id)) : { back: '', front: '' };
+    return `<svg class="qbi" viewBox="${g.vb}" width="${size}" height="${size}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d.back}${g.s}${d.front}</svg>`;
+  }
+  if (HO) HO.petDress = (ref) => window.qbPetDress ? window.qbPetDress(ref, petEquipOf(ref)) : { back: '', front: '' };
+  const petPortrait = (id, size) => petImg(id) ? `<img src="${petImg(id)}" alt="">` : petArt(id, Math.round(size * 0.7));
   function hunger() {
     if (!mealsOn()) return null;
     const hr = new Date().getHours();
@@ -806,7 +822,7 @@
       <h2 class="section">Mein Gefährte</h2><div class="card charcard"><div class="char-top">
         <div class="portrait pet">${petPortrait(pid, 84)}</div>
         <div class="grow"><div class="char-name">${esc(petName(pid))}</div>${pt ? `<div class="muted small">${pt.title} · Level ${lvl}</div><div class="muted small">${pt.desc}</div>` : ''}</div></div>
-        ${ownedPets().length > 1 ? `<div class="pets">${ownedPets().map(id => `<button class="pet ${id === pid ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(petName(id))}">${ico('item', id, 40)}</button>`).join('')}</div>` : ''}
+        ${ownedPets().length > 1 ? `<div class="pets">${ownedPets().map(id => `<button class="pet ${id === pid ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(petName(id))}">${petArt(id, 40)}</button>`).join('')}</div>` : ''}
         ${bioText(pid)}${edit(pid)}</div>`;
   }
 
@@ -822,6 +838,18 @@
 
   const statRows = (stats, left, action, bonus) => AR.STATS.map(st => `<div class="statrow"><div class="grow"><b>${st.label}</b><div class="muted small">${st.hint}</div></div><b class="sv">${stats[st.id]}${bonus && bonus[st.id] ? ` <small class="buff">+${bonus[st.id]}</small>` : ''}</b><button class="btn small" data-action="${action}" data-stat="${st.id}" ${left ? '' : 'disabled'} aria-label="${st.label} erhöhen">+</button></div>`).join('');
 
+  // Ausrüstung des Gefährten anlegen (in der Begleiter-Karte der Arena)
+  function petGearSection(pet) {
+    if (!AR.PET_GEAR_SLOTS) return '';
+    const eq = petEquipOf(pet);
+    return `<div class="petgear">` + AR.PET_GEAR_SLOTS.map(sl => {
+      const cur = eq[sl.id] ? AR.GEAR[eq[sl.id]] : null;
+      const owned = Object.values(AR.GEAR).filter(it => it.slot === sl.id && gearOwned(it.id));
+      return `<div class="eqslot"><div class="eqhead"><span class="gplate sm ${cur ? 'r-' + cur.r : ''}">${cur ? ico('gear', cur.id, 36) : ''}</span>
+        <div class="grow"><b>${sl.label}</b><div class="muted small">${cur ? esc(cur.name) + ' · ' + bonusText(cur.bonus) : 'noch nichts angelegt'}</div></div></div>
+        ${owned.length ? `<div class="eqchips">${owned.map(it => `<button class="eqchip ${cur && cur.id === it.id ? 'on' : ''}" data-action="pet-equip" data-item="${it.id}" aria-label="${esc(it.name)}" title="${esc(it.name)}">${ico('gear', it.id, 30)}</button>`).join('')}</div>` : ''}</div>`;
+    }).join('') + '<div class="hint">Halsband, Umhang und Kopfschmuck gibt es im Laden oder als Beute nach Siegen. Man sieht sie auch im Zimmer.</div></div>';
+  }
   function gearSection() {
     const eq = equipOf();
     const slots = AR.GEAR_SLOTS.map(sl => {
@@ -882,7 +910,7 @@
       ${gearSection()}
       <h2 class="section">Begleiter <small>${pleft} ${pleft === 1 ? 'Punkt' : 'Punkte'} frei</small></h2>
       <div class="card petcard">
-        <div class="pets">${pets.map(id => `<button class="pet ${id === pet ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(petName(id))}">${ico('item', id, 40)}</button>`).join('')}</div>
+        <div class="pets">${pets.map(id => `<button class="pet ${id === pet ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(petName(id))}">${petArt(id, 40)}</button>`).join('')}</div>
         <div class="char-top" style="margin-top:12px">
           <div class="portrait pet">${petPortrait(pet, 84)}</div>
           <div class="grow">
@@ -894,7 +922,8 @@
           </div>
         </div>
         ${bioText(pet)}
-        <div style="margin-top:10px">${statRows(pst.stats, pleft, 'pet-stat-up')}</div>
+        <div style="margin-top:10px">${statRows(pst.stats, pleft, 'pet-stat-up', petGearBonus(pet))}</div>
+        ${petGearSection(pet)}
         <div class="hint">Pro Level gibt es ${AR.PET_POINTS_PER_LEVEL} Punkte für den Begleiter. Er kämpft an deiner Seite${ptype.heal ? ' und heilt dich' : ''}.</div>
         <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">
           <label class="btn secondary small">Bild wählen<input type="file" accept="image/*" id="pet-img" hidden></label>
@@ -1776,7 +1805,7 @@
     html += `<h2 class="section">Tränke</h2>` + Object.values(AR.POTIONS).map(p => `<div class="card row shopitem"><div class="gplate">${ico('pot', p.id, 44)}</div>
       <div class="grow"><b>${p.name}</b> <small class="muted">im Besitz: ${potionCount(p.id)}</small><div class="muted small">${p.desc}</div></div>
       <button class="btn small ${coins >= p.price ? '' : 'secondary'}" data-action="buy-potion" data-id="${p.id}">${p.price} ${coin}</button></div>`).join('');
-    AR.GEAR_SLOTS.forEach(sl => {
+    [...AR.GEAR_SLOTS, ...(AR.PET_GEAR_SLOTS || []).map(sl => ({ ...sl, title: 'Für den Gefährten: ' + sl.title }))].forEach(sl => {
       html += `<h2 class="section">${sl.title}</h2>` + shopShelf(Object.values(AR.GEAR).filter(it => it.slot === sl.id).sort((a, b) => a.price - b.price), gearOwned, (it, locked) => {
         const own = gearOwned(it.id);
         return `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('gear', it.id, 44)}</div>
@@ -2484,6 +2513,13 @@
       case 'fight': startFight(t.dataset.stage); break;
       case 'buy-gear': buyGear(id); break;
       case 'buy-potion': buyPotion(id); break;
+      case 'pet-equip': {
+        const it = AR && AR.GEAR[t.dataset.item], pet = currentPet();
+        if (!it || !it.pet || !gearOwned(it.id)) break;
+        const all = state.settings.petEquip || {}, cur = all[pet] || {};
+        setSettings({ petEquip: { ...all, [pet]: { ...cur, [it.slot]: cur[it.slot] === it.id ? '' : it.id } } });
+        break;
+      }
       case 'equip': {
         const it = AR.GEAR[t.dataset.item];
         if (it && gearOwned(it.id)) setSettings({ equip: { ...equipOf(), [it.slot]: equipOf()[it.slot] === it.id ? '' : it.id } });

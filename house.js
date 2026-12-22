@@ -182,7 +182,8 @@
 
   function small(r, size, stageOf, asleep) {
     var pet = isPet(r), g = pet ? window.qbRaw('pet', r.ref) : window.qbRaw(r.kind, r.kind === 'plant' ? stageOf(r.ref) : r.ref);
-    if (pet) g = { vb: g.vb, s: '<g class="petbody' + (asleep ? ' asleep' : '') + '">' + (asleep ? g.asleep : g.s) + '</g>' + (asleep ? '<text class="zzz" x="52" y="24">z</text><text class="zzz b" x="60" y="12">z</text>' : '') };
+    var dress = pet && HOUSE.petDress ? HOUSE.petDress(r.ref) : { back: '', front: '' }; // Ausrüstung des Gefährten (petgear.js)
+    if (pet) g = { vb: g.vb, s: '<g class="petbody' + (asleep ? ' asleep' : '') + '">' + dress.back + (asleep ? g.asleep : g.s) + dress.front + '</g>' + (asleep ? '<text class="zzz" x="52" y="24">z</text><text class="zzz b" x="60" y="12">z</text>' : '') };
     var h = hz(r);
     var base = h ? '<ellipse cx="0" cy="' + h + '" rx="' + size * 0.22 + '" ry="' + size * 0.09 + '" opacity=".13"/>' + // Schatten auf dem Boden
       '<path d="M0 ' + (h - WALL) + 'V' + (8 - size) + '" stroke="#2b170b" stroke-width="2.4"/><path d="M0 ' + (h - WALL) + 'V' + (8 - size) + '" stroke="#e6aa35" stroke-width="1"/>' // Faden zur Decke
@@ -235,5 +236,5 @@
     return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Zimmer">' + background(view || 0, look) + html + fixed(view || 0, true) + '</svg>';
   }
 
-  window.QB_HOUSE = { STEPS: STEPS, DAY_CAP: DAY_CAP, PLANTS: PLANTS, FURN: FURN, LOOKS: LOOKS, freeSpot: freeSpot, growth: growth, scene: scene, place: place, anchor: anchor, below: below, isWall: isWall, canHang: canHang, nearSlot: nearSlot, freeSlots: freeSlots, rot: rot, turn: turn };
+  var HOUSE = window.QB_HOUSE = { STEPS: STEPS, DAY_CAP: DAY_CAP, PLANTS: PLANTS, FURN: FURN, LOOKS: LOOKS, freeSpot: freeSpot, growth: growth, scene: scene, place: place, anchor: anchor, below: below, isWall: isWall, canHang: canHang, nearSlot: nearSlot, freeSlots: freeSlots, rot: rot, turn: turn };
 })();

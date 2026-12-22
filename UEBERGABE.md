@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v28`.*
+*Stand: Version `questbuch-v29`.*
 
 ## 1. Worum es geht
 
@@ -38,6 +38,8 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 | `arena.js` | reine Kampf- und Charakterlogik ohne Oberfläche (`window.QB_ARENA`) |
 | `house.js` | Pflanzen, Möbel und das isometrische Zimmer: Logik und Zeichnen (`window.QB_HOUSE`) |
 | `icons.js` | alle gezeichneten SVG-Icons (`window.qbIcon`, `qbAvatar`, `qbMon`) und die Monsterbilder-Anbindung |
+| `garden.js` | Garten: Hintergrund und Gartensachen (als `furn` mit `garden: 1`), trägt sich über `qbAddRaw` in die Zeichnungen ein |
+| `petgear.js` | Ausrüstung für den Gefährten (Halsband, Umhang, Kopf): Werte in `QB_ARENA.GEAR` (`pet: 1`), Zeichnungen und `qbPetDress` |
 | `config.js` | `window.QUEST_CONFIG = { supabaseUrl, supabaseAnonKey, appName, passwordReset, vapidPublicKey }` (nur öffentliche Schlüssel) |
 | `sw.js` | Offline-Speicher. **Bei Änderungen `CACHE` hochzählen und neue Dateien in `ASSETS` eintragen** |
 | `manifest.webmanifest`, `icons/` | Installation als App |
@@ -193,6 +195,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v29:** Ausrüstung für den Gefährten (`petgear.js`): neun Teile in drei Plätzen (Halsband, Umhang, Kopfschmuck), Bonuswerte über `derivePet(…, bonus)`, angelegt je Tier in `settings.petEquip[tier][slot]`. Im Laden unter „Für den Gefährten“, als Beute auf allen Arena-Stufen. Sichtbar am Bild im Zimmer, Garten, Profil und in der Arena (`qbPetDress` → `back` hinter, `front` vor dem Tier; Ankerpunkte je Tierart in `ANCHOR`).
 - **v28:** Garten als zweites Feld neben dem Zimmer (`garden.js`): Wiese mit Zaun, Hecke und Bäumen; neun Gartensachen (Trittsteine, Pilzkreis, Blumenbeet, Vogeltränke, Gartenlaterne, Gartenbank, Seerosenteich, Apfelbaum, Brunnen) als `furn` mit `garden: 1`, im Laden unter „Garten“ und als Fund nach Quests. Einträge im Garten haben `house.area = 'garden'`. Pflanzen, Fundstücke, Trophäen und der Gefährte lassen sich mit „In den Garten“ / „Ins Zimmer“ umziehen. Im Garten gibt es kein Aufhängen und keine Wandsachen. Flache Stücke (Teppich, Teich, Trittsteine) über `flat` in den Zeichendaten. `qbAddRaw` in `icons.js` nimmt Zeichnungen aus anderen Dateien auf.
 - **v27:** Wochenrückblick: sonntags ab 18 Uhr (bis zum Tageswechsel) Karte auf „Heute“, Ansicht mit Quests, XP, stärkstem Tag, Wochenzielen, Funden, Erfolgen, Trinken und Ruhetagen (``weekReview()``, alles berechnet). Gesehen: ``settings.reviewSeen``. Push sonntags 18 Uhr über ``settings.push.reviewOn`` (Standard an). **Supabase-Funktion neu bereitstellen.**
 - **v26:** Automatische Schwierigkeit (Profil → Zusatzfunktionen, ``settings.autoDiff``, standardmäßig aus). Nach dem Erledigen fragt eine überspringbare Leiste „Wie war's?“ (``feel`` -1/0/1 an der Erledigung). ``diffHint`` schlägt eine Stufe höher/tiefer vor, wenn die letzten 2–3 Antworten eindeutig sind, eine Daily in 14 Tagen an weniger als 40 % ihrer Tage erledigt wurde (Ruhetage zählen nicht) oder eine einmalige Quest über 14 Tage offen ist. Nur Vorschlag als Karte auf „Heute“; „Nein“ speichert ``quests.diffAsk`` und ruht 14 Tage. Alte Erledigungen behalten ihre XP.

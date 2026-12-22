@@ -184,12 +184,13 @@
     unicorn: { title: 'Einhorn', desc: 'Heilt dich mit seinem Glanz.', base: { sta: 7, agi: 5, int: 6, str: 3 }, primary: 'int', speed: 1.2, dmgBase: 1, dmgCoef: { int: 0.6 }, heal: true }
   };
 
-  function derivePet(type, alloc, level, mealPct) {
+  function derivePet(type, alloc, level, mealPct, bonus) { // bonus: Ausrüstung des Gefährten (petgear.js)
     var t = PET_TYPES[type];
     if (!t) return null;
     alloc = alloc || {};
     var s = {};
-    STATS.forEach(function (st) { s[st.id] = t.base[st.id] + (alloc[st.id] || 0); });
+    bonus = bonus || {};
+    STATS.forEach(function (st) { s[st.id] = t.base[st.id] + (alloc[st.id] || 0) + (bonus[st.id] || 0); });
     var dmg = t.dmgBase + level * 0.4;
     Object.keys(t.dmgCoef).forEach(function (k) { dmg += s[k] * t.dmgCoef[k]; });
     return {

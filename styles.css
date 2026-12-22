@@ -458,6 +458,8 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 }
 .celebrate p { color: var(--muted); }
 .toast { background: #2d1b0f; color: var(--cream); border: 3px solid #e0a93b; box-shadow: 0 4px 0 var(--ink); }
+/* Ausrüstung des Gefährten */
+.petgear { margin-top: 12px; border-top: 2px dashed rgba(43,23,11,.2); padding-top: 8px; }
 /* Umschalter Zimmer / Garten */
 .areatabs { justify-content: center; margin-bottom: 8px; }
 /* Wochenrückblick */
