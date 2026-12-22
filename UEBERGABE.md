@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v9`.*
+*Stand: Version `questbuch-v10`.*
 
 ## 1. Worum es geht
 
@@ -147,6 +147,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v10:** Schriften und Monsterbilder in die richtigen Ordner verschoben (`fonts/`, `images/monsters/`). Sie wurden vorher nicht gefunden, dadurch ließ sich auch der Offline-Speicher von v9 nicht installieren.
 - **v9:** Laden mit Ausrüstung (19 Teile) und Tränken statt Real-Life-Belohnungen (diese bleiben optional im Laden); Kampfmarken statt Pause; Beute nach Siegen; Monsterbilder als WebP.
 - **v8:** Neuer Look „Taverne bei Nacht“, selbst gehostete Schriften, W20 im Kampf.
 - **v7:** Bild-Editor (einpassen), Begleiter mit Werten, eigenem Bild und Kampfeinsatz.
