@@ -204,15 +204,25 @@
     return out;
   }
 
+  // Jedes Konto hat auf dem Gerät einen eigenen Speicherplatz, damit sich die
+  // Einträge verschiedener Personen nie vermischen. owner = Konto-ID, zu der
+  // der angezeigte Zustand gehört ('' = ohne Konto eingetragen).
+  const OWNER_KEY = 'questbuch.owner';
+  const LOGIN_KEY = 'questbuch.login'; // gesetzt, solange eine frische Anmeldung noch nicht zugeordnet ist
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const lsSet = (k, v) => {
+    try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); return true; }
+    catch (e) { console.warn('Speichern fehlgeschlagen', e); return false; }
+  };
+  const storeKey = (id) => id ? `${STORE_KEY}.${id}` : STORE_KEY;
+  let owner = lsGet(OWNER_KEY) || '';
   let state = loadLocal();
-  function loadLocal() {
-    try { return normalize(JSON.parse(localStorage.getItem(STORE_KEY))); }
+  function loadLocal(id = owner) {
+    try { return normalize(JSON.parse(lsGet(storeKey(id)))); }
     catch { return emptyState(); }
   }
-  function saveLocal() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
-    catch (e) { console.warn('Speichern fehlgeschlagen', e); }
-  }
+  function saveLocal() { return lsSet(storeKey(owner), JSON.stringify(state)); }
+  const hasEntries = (s) => !!s.settings.updatedAt || COLLECTIONS.some(c => Object.keys(s[c]).length);
   const alive = (coll) => Object.values(state[coll]).filter(x => !x.deleted);
   function put(coll, obj) { obj.updatedAt = now(); state[coll][obj.id] = obj; return obj; }
   function remove(coll, id) {
@@ -1178,7 +1188,7 @@
         <label class="field"><span class="lbl">E-Mail</span><input type="email" name="email" autocomplete="username" required></label>
         <label class="field"><span class="lbl">Passwort</span><input type="password" name="password" autocomplete="current-password" required></label>
         <button class="btn block" type="submit">Anmelden</button>
-        <p class="hint">Was du bisher auf diesem Gerät eingetragen hast, wird beim Anmelden übernommen.</p>
+        <p class="hint">Gibt es auf diesem Gerät schon Einträge ohne Konto, fragt die App, ob sie zu dir gehören.</p>
       </form>`;
     } else {
       const st2 = { ok: '✓ synchronisiert', busy: 'synchronisiere …', offline: '⚠️ offline – wird nachgeholt' }[sync.status] || '';
@@ -1547,7 +1557,7 @@
       case 'export': exportData(); break;
       case 'sync-now': syncNow(); break;
       case 'password': passwordDialog(); break;
-      case 'logout': confirmDialog('Abmelden?', 'Abmelden', () => sync.client.auth.signOut()); break;
+      case 'logout': confirmDialog('Abmelden? Deine Einträge sind nach dem nächsten Anmelden wieder da.', 'Abmelden', logout); break;
     }
   });
 
@@ -1584,10 +1594,12 @@
     const fd = new FormData(e.target);
     const btn = e.target.querySelector('button[type=submit]');
     btn.disabled = true; btn.textContent = 'Melde an …';
+    lsSet(LOGIN_KEY, '1');
     const { error } = await sync.client.auth.signInWithPassword({
       email: String(fd.get('email')).trim(), password: String(fd.get('password'))
     });
     if (error) {
+      lsSet(LOGIN_KEY, '');
       btn.disabled = false; btn.textContent = 'Anmelden';
       toast('Anmeldung fehlgeschlagen', error.message === 'Invalid login credentials' ? 'E-Mail oder Passwort stimmt nicht.' : error.message);
     } else toast('Angemeldet ✨');
@@ -1630,7 +1642,7 @@
     sync.timer = setTimeout(syncNow, 1200);
   }
   async function syncNow() {
-    if (!sync.client || !sync.session) return;
+    if (!sync.client || !sync.session || sync.session.user.id !== owner) return;
     if (sync.running) { sync.pending = true; return; }
     sync.running = true;
     setSyncStatus('busy');
@@ -1638,6 +1650,7 @@
       const userId = sync.session.user.id;
       const { data, error } = await sync.client.from('quest_state').select('data').eq('user_id', userId).maybeSingle();
       if (error) throw error;
+      if (owner !== userId) return; // inzwischen abgemeldet oder Konto gewechselt
       const remote = data ? normalize(data.data) : null;
       const merged = remote ? merge(state, remote) : state;
       const localChanged = JSON.stringify(merged) !== JSON.stringify(state);
@@ -1659,6 +1672,77 @@
       if (sync.pending) { sync.pending = false; syncNow(); }
     }
   }
+  // -------------------------------------------------------------------
+  //  Zuordnung: Welchem Konto gehören die Einträge auf diesem Gerät?
+  // -------------------------------------------------------------------
+  function switchOwner(id) {
+    owner = id;
+    lsSet(OWNER_KEY, id);
+    state = loadLocal();
+    // Offene Dialoge gehören noch zum vorherigen Konto
+    eventQueue.length = 0;
+    if (modalOpen) closeModal();
+    planOpen = false;
+    lastDay = today();
+    render();
+  }
+  // Einträge ohne Konto in das Konto übernehmen
+  function adoptEntries(id) {
+    const prevOwner = owner, prevState = state;
+    state = merge(loadLocal(id), state);
+    owner = id;
+    if (!saveLocal() || !lsSet(OWNER_KEY, id)) { owner = prevOwner; state = prevState; return false; }
+    lsSet(STORE_KEY, '');
+    return true;
+  }
+  let askingOwner = false;
+  // Ordnet die Anmeldung zu. Erst wenn owner zum Konto passt, wird synchronisiert.
+  function bindOwner(session) {
+    const id = session && session.user.id;
+    if (!id || askingOwner) return;
+    const fresh = !!lsGet(LOGIN_KEY);
+    if (owner !== id) {
+      if (owner || lsGet(OWNER_KEY) === id || !hasEntries(state)) switchOwner(id);
+      else if (fresh) { askOwner(id); return; }
+      else adoptEntries(id); // Gerät war schon vor dieser Version angemeldet
+    }
+    lsSet(LOGIN_KEY, '');
+  }
+  function askOwner(id) {
+    askingOwner = true;
+    const n = alive('quests').length;
+    const finish = (take) => {
+      if (!askingOwner) return;
+      askingOwner = false;
+      if (take && !adoptEntries(id)) toast('Übernehmen hat nicht geklappt', 'Deine Einträge sind noch da. Melde dich ab und wieder an, um es erneut zu versuchen.');
+      if (owner !== id) switchOwner(id); else render();
+      lsSet(LOGIN_KEY, '');
+      syncNow();
+    };
+    openModal(`<h3>Gehören diese Einträge dir?</h3>
+      <p>Auf diesem Gerät wurde schon etwas ohne Konto eingetragen${n ? ` (${n} ${n === 1 ? 'Quest' : 'Quests'})` : ''}. Soll es in dein Konto?</p>
+      <p class="hint">Bei „Nein“ geht nichts verloren. Die Einträge bleiben getrennt und sind nach dem Abmelden wieder zu sehen.</p>
+      <div class="actions">
+        <button class="btn secondary" data-m="no">Nein, getrennt lassen</button>
+        <button class="btn" data-m="yes">Ja, übernehmen</button>
+      </div>`, (el) => {
+      el.querySelector('[data-m=no]').onclick = () => { closeModal(); finish(false); };
+      el.querySelector('[data-m=yes]').onclick = () => { closeModal(); finish(true); };
+      // Tippen neben den Dialog zählt als „Nein“
+      el.parentElement.addEventListener('click', (e) => { if (e.target === el.parentElement) finish(false); });
+    });
+  }
+  async function logout() {
+    const { error } = await sync.client.auth.signOut();
+    if (error && sync.session) { toast('Abmelden hat nicht geklappt', 'Bist du online? Versuch es gleich noch einmal.'); return; }
+    switchOwner('');
+    toast('Abgemeldet');
+  }
+  // Ein anderer Tab hat das Konto gewechselt
+  window.addEventListener('storage', (e) => {
+    if (e.key === OWNER_KEY && (e.newValue || '') !== owner) { askingOwner = false; switchOwner(e.newValue || ''); }
+  });
+
   // Liegt fest im Repository (siehe UEBERGABE.md, „Supabase-Bibliothek aktualisieren“)
   const SUPABASE_LIB = 'lib/supabase-2.121.0.js';
   function loadScript(src) {
@@ -1679,9 +1763,11 @@
       });
       const { data } = await sync.client.auth.getSession();
       sync.session = data.session;
+      bindOwner(sync.session);
       sync.client.auth.onAuthStateChange((_evt, session) => {
         const was = !!sync.session;
         sync.session = session;
+        bindOwner(session);
         if (!modalOpen) render();
         if (session && !was) syncNow();
       });

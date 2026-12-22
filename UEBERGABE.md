@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v12`.*
+*Stand: Version `questbuch-v13`.*
 
 ## 1. Worum es geht
 
@@ -74,7 +74,7 @@ Im Browser ist der Zustand zum Testen über `window.__questbuch` erreichbar.
 
 ## 4. Datenmodell
 
-Alles liegt in `state` (lokal in `localStorage`, Schlüssel `questbuch.state.v1`, und als JSON in Supabase). Pro Sammlung und ID gewinnt der neuere `updatedAt`. `settings` wird als Ganzes nach `updatedAt` zusammengeführt.
+Alles liegt in `state` (lokal in `localStorage` und als JSON in Supabase). Pro Sammlung und ID gewinnt der neuere `updatedAt`. `settings` wird als Ganzes nach `updatedAt` zusammengeführt.
 
 ```
 state = {
@@ -96,6 +96,8 @@ state = {
 ```
 
 **Immer berechnet, nie gespeichert:** XP, Level, Münzen (Einnahmen minus Ausgaben aus Käufen, bezahlten Mahlzeiten, Ausrüstung und Tränken), Serien, Kampfmarken.
+
+**Trennung der Konten auf einem Gerät:** Jedes Konto hat lokal einen eigenen Schlüssel (`questbuch.state.v1.<Konto-ID>`), Einträge ohne Konto liegen unter `questbuch.state.v1`. `questbuch.owner` merkt sich, wessen Zustand gerade angezeigt wird. Synchronisiert wird nur, wenn das zum angemeldeten Konto passt. Einträge ohne Konto werden erst nach Rückfrage übernommen. Beim Abmelden bleiben die Einträge auf dem Gerät gespeichert, werden aber nicht mehr angezeigt.
 
 ## 5. Spielregeln (aktueller Stand)
 
@@ -162,6 +164,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v13:** Einträge verschiedener Konten auf einem Gerät werden getrennt gespeichert, Übernahme von Einträgen ohne Konto nur nach Rückfrage.
 - **v12:** Kleine Schritte in Quests; einstellbarer Tageswechsel.
 - **v11:** Supabase-Bibliothek fest eingebunden (`lib/`) statt von jsdelivr; „Passwort ändern“ im Profil; README mit Anleitung für neue Leute.
 - **v10:** Schriften und Monsterbilder in die richtigen Ordner verschoben (`fonts/`, `images/monsters/`). Sie wurden vorher nicht gefunden, dadurch ließ sich auch der Offline-Speicher von v9 nicht installieren.

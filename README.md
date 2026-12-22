@@ -19,7 +19,7 @@ Die App läuft im Browser auf iPhone, iPad, Android und PC, auch offline. Du bra
 
 **Gut zu wissen**
 
-- Bitte benutze auf jedem Gerät nur dein eigenes Konto. Was in der App auf dem Gerät schon eingetragen ist, wird beim Anmelden in das Konto übernommen, auch wenn es von jemand anderem stammt.
+- Teilt ihr euch ein Gerät? Dann meldet euch ab, bevor jemand anderes die App benutzt. Jedes Konto hat seine eigenen Einträge, sie werden nicht vermischt. Sie bleiben aber auf dem Gerät gespeichert, auch nach dem Abmelden.
 - Deine Einträge liegen auf deinem Gerät und, wenn du angemeldet bist, in der Datenbank (Supabase). Wer die Datenbank verwaltet, kann sie dort technisch einsehen.
 - Unter Profil → „Sicherung speichern“ kannst du deine Daten jederzeit als Datei sichern.
 
