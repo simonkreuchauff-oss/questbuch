@@ -97,7 +97,7 @@ state = {
   drinks:  { [YYYY-MM-DD-pflanzenId]: { date, plant, log: [ml, …] } },
   plants:  { [id]: { kind, ts } },
   furniture: { [id]: { itemId, ts, cost, source: shop|quest } },
-  house:   { [id]: { kind: furn|plant|item|tro, ref, u, v, flip?, on?, slot? } }
+  house:   { [id]: { kind: furn|plant|item|tro, ref, u, v, dir?, z?, on?, slot? } }
 }
 ```
 
@@ -121,7 +121,7 @@ state = {
 - **Tagesplan:** drei Checklisten (Need-to-do, Should-do, Wanna-do), höchstens 3 Einträge je Liste, jeder Tag beginnt leer, keine XP. Beim Öffnen ohne Einträge erscheint ein freundlicher Hinweis. Es gibt keine Push-Erinnerung.
 - **Mahlzeiten:** drei Punkte pro Tag (Frühstück, Mittag, Abend). Jede Mahlzeit gibt Charakter und Begleiter **+10 % Lebenspunkte** im Kampf. Hunger ist **nur eine Anzeige** (satt unter 3 h, zufrieden unter 5 h, sonst hungrig, nachts 22–6 Uhr „ruht sich aus“) ohne Wirkung auf Werte. Optional: Mahlzeit mit 25 Münzen ausgleichen (Standard aus).
 - **Trinken und Pflanzen:** Auf „Heute“ trägt man 200, 300 oder 500 ml ein, das gießt die aktuelle Pflanze (5 Sorten). Sie wächst nach 2, dann 4, 6, 8 und 10 weiteren Litern (`STEPS`), zusammen 30 l. Pro Tag zählen höchstens 3 l fürs Wachsen (`DAY_CAP`), damit niemand für die Pflanze zu viel trinkt. Pflanzen welken nie. Abschaltbar im Profil.
-- **Zuhause** (Sammlung → Zuhause): Zimmer mit 7 × 7 Feldern. Möbel, Pflanzen, Fundstücke und Trophäen lassen sich im Modus „Einrichten“ frei ziehen, Kleines rastet auf Regal, Tisch, Sessel, Kamin und Truhe ein. Aufstellen kann man so viele Stücke, wie man besitzt. Das erste Regal (`start-shelf`) gehört allen.
+- **Zuhause** (Sammlung → Zuhause): Zimmer mit 7 × 7 Feldern und vier Wänden, in Vierteldrehungen drehbar. Zu sehen sind immer die zwei hinteren Wände, Möbel haben dafür Rückansichten (Feld `back` bei den Möbeln in `icons.js`). Gespeichert wird immer in den Koordinaten der ersten Ansicht. Möbel, Pflanzen, Fundstücke und Trophäen lassen sich im Modus „Einrichten“ frei ziehen, Kleines rastet auf Regal, Tisch, Sessel, Kamin und Truhe ein. Aufstellen kann man so viele Stücke, wie man besitzt. Das erste Regal (`start-shelf`) gehört allen.
 - **Möbel:** 10 Stück, 50–260 Münzen, mehrfach kaufbar. Nach einer Quest findet man mit 40 % der normalen Fund-Chance (`FURN_SHARE`) eins, das noch fehlt.
 - **Questbuch** (Profil): Übersicht nach Quest (mit Anzahl), nach Tag und nach Kampf. Ausgelassene Tage werden nicht gezeigt. „Ausblenden“ setzt nur `hidden: true`, „Buch leeren“ setzt `bookFrom`. XP, Münzen und Trophäen bleiben, beides lässt sich wieder einblenden. Die Datensätze selbst werden dabei nicht gelöscht.
 - **Kampfmarken:** Jede erledigte Quest gibt eine, jeder Kampf kostet eine (Zählung ab `arenaSince`). Ohne Marke ist „Kämpfen“ gesperrt. Es gibt keinen Timer.
@@ -176,7 +176,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
-- **v16:** Trinken gießt Pflanzen (5 Sorten, 5 Schritte), isometrisches Zuhause zum Einrichten mit 10 Möbeln, Questbuch statt Verlauf im Profil.
+- **v16:** Trinken gießt Pflanzen (5 Sorten, 5 Schritte), isometrisches, drehbares Zuhause zum Einrichten mit 10 Möbeln, Questbuch statt Verlauf im Profil.
 - **v15:** Arena mit Stufen: 3 zufällige Gegner je Stufe 1–5 und Troll als Boss (stärker als bisher). 12 neue Ausrüstungsteile, 10 neue Fundstücke, 16 Trophäen mit eigenem Reiter in der Sammlung.
 - **v14:** Alle Fundstücke, Ausrüstung, Tränke, Erfolge und Avatare neu gezeichnet (88 Icons).
 - **v13:** Einträge verschiedener Konten auf einem Gerät werden getrennt gespeichert, Übernahme von Einträgen ohne Konto nur nach Rückfrage.

@@ -1,6 +1,9 @@
 /* Zuhause: Pflanzen, Möbel und das isometrische Zimmer. Reine Logik und Zeichnen, gespeichert wird in app.js.
    Koordinaten: u läuft an der rechten Wand entlang, v an der linken, (0, 0) ist die hintere Ecke.
-   Ein Feld ist 50 × 25 Einheiten groß. Bei Wandsachen ist u der Abstand zur Ecke und v die Höhe der Oberkante. */
+   Ein Feld ist 50 × 25 Einheiten groß. dir ist die Blickrichtung eines Möbels: 0 = nach +v (Rücken an der rechten Wand),
+   1 = nach +u (Rücken an der linken Wand), 2 und 3 = von hinten zu sehen. Wandsachen haben zusätzlich z (Höhe der Oberkante).
+   Gespeichert wird immer in den Koordinaten der ersten Ansicht. rot() rechnet in die gedrehte Ansicht um und zurück,
+   alle anderen Funktionen arbeiten mit den Koordinaten der gerade gezeigten Ansicht. */
 (function () {
   'use strict';
 
@@ -40,26 +43,42 @@
   var clamp = function (x, a, b) { return Math.min(b, Math.max(a, x)); };
   var snap = function (x) { return Math.round(x * 4) / 4; };
 
+  var dirOf = function (r) { return r.dir || 0; };
+  var side = function (r) { var g = geo(r.ref); return dirOf(r) > 1 && g.back ? g.back : g; }; // Vorder- oder Rückansicht
+  var mirrored = function (r) { return dirOf(r) % 2 === 1; };
+  var hiddenWall = function (r) { return isWall(r) && dirOf(r) > 1; }; // hängt an einer Wand, die gerade vorn liegt
+
   // Bildschirmpunkt des Ankers eines Eintrags
   function anchor(r) {
-    if (isWall(r)) return [(r.flip ? -1 : 1) * r.u * 25, r.u * 12.5 - r.v];
-    return p(r.u, r.v);
+    var a = p(r.u, r.v);
+    return isWall(r) ? [a[0], a[1] - r.z] : a;
   }
-  // Größe auf dem Boden (gedrehte Möbel tauschen Breite und Tiefe)
+  // Größe auf dem Boden (quer stehende Möbel tauschen Breite und Tiefe)
   function foot(r) {
     if (r.kind !== 'furn') return [0, 0];
     var g = geo(r.ref);
-    return r.flip ? [g.dv, g.du] : [g.du, g.dv];
+    return mirrored(r) ? [g.dv, g.du] : [g.du, g.dv];
+  }
+  // Eintrag um k Vierteldrehungen des Zimmers umrechnen
+  function rot(r, k) {
+    if (r.on) return r;
+    var o = Object.assign({}, r), fix = function (x) { return Math.round(x * 1000) / 1000; };
+    for (var i = 0; i < k % 4; i++) {
+      var s = foot(o), u = o.u;
+      o.u = o.v; o.v = fix(N - u - s[0]);
+      if (o.kind === 'furn') o.dir = (dirOf(o) + 1) % 4;
+    }
+    return o;
   }
   // Neue Position aus einem Ankerpunkt, eingerastet und innerhalb des Zimmers
   function place(r, x, y) {
     var o = Object.assign({}, r);
     delete o.on; delete o.slot;
     if (isWall(r)) {
-      var g = geo(r.ref), t;
-      o.flip = x + (r.flip ? -22 : 22) < 0;
-      t = clamp(snap(Math.abs(x) / 25), 0.25, N - g.du - 0.1);
-      o.u = t; o.v = Math.round(clamp(t * 12.5 - y, g.h + 2, WALL - 12) / 4) * 4;
+      var g = geo(r.ref), left = x + (mirrored(r) ? -22 : 22) < 0;
+      var t = clamp(snap(Math.abs(x) / 25), 0.25, N - g.du - 0.1);
+      o.dir = left ? 1 : 0; o.u = left ? 0 : t; o.v = left ? t : 0;
+      o.z = Math.round(clamp(t * 12.5 - y, g.h + 2, WALL - 12) / 4) * 4;
       return o;
     }
     var s = foot(r), m = r.kind === 'furn' ? 0 : 0.4;
@@ -67,16 +86,21 @@
     o.v = clamp(snap((y / 12.5 - x / 25) / 2), m, N - s[1] - m);
     return o;
   }
-  // Abstellplätze auf Möbeln in Bildkoordinaten
+  function turn(r) {
+    if (isWall(r)) return Object.assign({}, r, { dir: mirrored(r) ? 0 : 1, u: r.v, v: r.u });
+    var a = anchor(r);
+    return place(Object.assign({}, r, { dir: (dirOf(r) + 1) % 4 }), a[0], a[1]);
+  }
+  // Abstellplätze auf Möbeln in Bildkoordinaten (null = von hinten nicht zu sehen)
   function slots(r) {
     if (r.kind !== 'furn') return [];
     var a = anchor(r);
-    return geo(r.ref).slots.map(function (s) { return { x: a[0] + (r.flip ? -s[0] : s[0]), y: a[1] + s[1], size: s[2] }; });
+    return side(r).slots.map(function (s) { return s && { x: a[0] + (mirrored(r) ? -s[0] : s[0]), y: a[1] + s[1], size: s[2] }; });
   }
   function freeSlots(list, exceptId) {
     var used = {}, out = [];
     list.forEach(function (r) { if (r.on && r.id !== exceptId) used[r.on + '/' + r.slot] = 1; });
-    list.forEach(function (r) { slots(r).forEach(function (s, i) { if (!used[r.id + '/' + i]) out.push({ on: r.id, slot: i, x: s.x, y: s.y, size: s.size }); }); });
+    list.forEach(function (r) { slots(r).forEach(function (s, i) { if (s && !used[r.id + '/' + i]) out.push({ on: r.id, slot: i, x: s.x, y: s.y, size: s.size }); }); });
     return out;
   }
   function nearSlot(list, r, x, y) {
@@ -104,23 +128,25 @@
     return g ? '<ellipse cx="0" cy="0" rx="' + size * 0.3 + '" ry="' + size * 0.12 + '" opacity=".22"/><rect x="' + -size / 2 + '" y="' + (3 - size) + '" width="' + size + '" height="' + size + '" fill="transparent"/>' +
       '<svg x="' + -size / 2 + '" y="' + (3 - size) + '" width="' + size + '" height="' + size + '" viewBox="' + g.vb + '" overflow="visible">' + g.s + '</svg>' : '';
   }
-  // list: Einträge { id, kind, ref, u, v, flip, on, slot }; stageOf(pflanzenId) → "sunflower-3"; label(r) → Name
+  // list: Einträge { id, kind, ref, u, v, dir, z, on, slot } in der gezeigten Ansicht; stageOf(pflanzenId) → "sunflower-3"; label(r) → Name
   function scene(list, sel, stageOf, label) {
     var by = {}; list.forEach(function (r) { by[r.id] = r; });
     var top = list.filter(function (r) { return !r.on || !by[r.on]; });
     function draw(r, x, y, size) {
-      var inner = r.kind === 'furn' ? '<g' + (r.flip ? ' transform="scale(-1 1)"' : '') + '>' + geo(r.ref).s + '</g>' : small(r, size, stageOf);
+      var part = function (s) { return '<g' + (mirrored(r) ? ' transform="scale(-1 1)"' : '') + '>' + s + '</g>'; };
+      var inner = r.kind === 'furn' ? part(side(r).s) : small(r, size, stageOf);
       if (r.kind === 'furn') {
-        var sl = geo(r.ref).slots;
+        var sl = side(r).slots;
         list.filter(function (k) { return k.on === r.id && sl[k.slot]; }).sort(function (a, b) { return sl[a.slot][1] - sl[b.slot][1]; })
-          .forEach(function (k) { var s = sl[k.slot]; inner += draw(k, r.flip ? -s[0] : s[0], s[1], k.kind === 'plant' && s[2] > 30 ? 42 : s[2]); });
+          .forEach(function (k) { var s = sl[k.slot]; inner += draw(k, mirrored(r) ? -s[0] : s[0], s[1], k.kind === 'plant' && s[2] > 30 ? 42 : s[2]); });
+        if (side(r).over) inner += part(side(r).over);
       }
       return '<g class="pl' + (r.id === sel ? ' sel' : '') + '" data-pid="' + r.id + '" transform="translate(' + x + ' ' + y + ')"><title>' + label(r) + '</title>' + inner + '</g>';
     }
     var html = '';
-    top.filter(isWall).concat(order(top.filter(function (r) { return !isWall(r); }))).forEach(function (r) { var a = anchor(r); html += draw(r, a[0], a[1], SIZE[r.kind]); });
+    top.filter(function (r) { return isWall(r) && !hiddenWall(r); }).concat(order(top.filter(function (r) { return !isWall(r); }))).forEach(function (r) { var a = anchor(r); html += draw(r, a[0], a[1], SIZE[r.kind]); });
     return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Zimmer">' + window.qbRaw('room').s + html + '</svg>';
   }
 
-  window.QB_HOUSE = { STEPS: STEPS, DAY_CAP: DAY_CAP, PLANTS: PLANTS, FURN: FURN, growth: growth, scene: scene, place: place, anchor: anchor, isWall: isWall, nearSlot: nearSlot, freeSlots: freeSlots, foot: foot };
+  window.QB_HOUSE = { STEPS: STEPS, DAY_CAP: DAY_CAP, PLANTS: PLANTS, FURN: FURN, growth: growth, scene: scene, place: place, anchor: anchor, isWall: isWall, nearSlot: nearSlot, freeSlots: freeSlots, rot: rot, turn: turn };
 })();

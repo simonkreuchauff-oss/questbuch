@@ -531,7 +531,9 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 .seed span { display: grid; place-items: center; width: 60px; height: 60px; background: #e8cf9c; border: 3px solid var(--ink); border-radius: 16px; }
 
 /* Zuhause */
-.room { margin: 0 -8px 12px; }
+.room { position: relative; margin: 0 -8px 12px; }
+.roomturn { position: absolute; bottom: 4px; width: 46px; height: 46px; display: grid; place-items: center; background: #ffd36a; border: 3px solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); color: var(--ink); font-size: 24px; line-height: 1; }
+.roomturn.l { left: 10px; } .roomturn.r { right: 10px; }
 .room svg { display: block; width: 100%; height: auto; overflow: visible; }
 .room.edit svg { touch-action: none; -webkit-user-select: none; user-select: none; }
 .room.edit .pl { cursor: grab; }

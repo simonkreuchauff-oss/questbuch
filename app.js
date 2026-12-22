@@ -400,8 +400,8 @@
   // -------------------------------------------------------------------
   //  Zuhause: gefundene und gekaufte Sachen frei im Zimmer anordnen
   // -------------------------------------------------------------------
-  let houseEdit = false, houseSel = '', houseCat = 'furn', houseDrag = null;
-  const START_SHELF = { id: 'start-shelf', kind: 'furn', ref: 'shelf', u: 2.5, v: 0 }; // das erste Regal gehört allen
+  let houseEdit = false, houseSel = '', houseCat = 'furn', houseDrag = null, houseView = 0; // houseView: Vierteldrehungen des Zimmers
+  const START_SHELF = { id: 'start-shelf', kind: 'furn', ref: 'shelf', u: 2.5, v: 0, dir: 0 }; // das erste Regal gehört allen
   const HOUSE_CATS = { furn: 'Möbel', plant: 'Pflanzen', item: 'Fundstücke', tro: 'Trophäen' };
   const furnCount = (id) => alive('furniture').filter(x => x.itemId === id).length + (id === 'shelf' ? 1 : 0);
   function houseOwned(kind) { // { ref: Anzahl }
@@ -428,11 +428,13 @@
     const own = houseOwned(kind), placed = housePlaced();
     return Object.keys(own).map(ref => ({ ref, n: own[ref] - placed.filter(r => r.kind === kind && r.ref === ref).length })).filter(x => x.n > 0);
   };
+  const houseShown = () => housePlaced().map(r => HO.rot(r, houseView)); // wie gerade zu sehen
+  const saveShown = (r) => saveSpot(HO.rot(r, 4 - houseView));
   const saveSpot = (r) => { const { on, slot, updatedAt, ...o } = r; return put('house', on ? { ...o, on, slot } : o); };
   function houseAdd(kind, ref) {
     if (!houseAvailable(kind).some(x => x.ref === ref)) return;
-    const list = housePlaced();
-    let r = { id: uid(), kind, ref, u: 3.5, v: 3.5 };
+    const list = houseShown();
+    let r = { id: uid(), kind, ref, u: 3.5, v: 3.5, ...(kind === 'furn' ? { dir: 0 } : {}) };
     if (HO.isWall(r)) r = HO.place(r, 100, 100 * 0.5 - 118);
     else if (kind === 'furn') r = HO.place(r, 0, 45);
     else {
@@ -440,16 +442,15 @@
       if (s) r = { ...r, on: s.on, slot: s.slot };
       else { r.u = 2 + Math.floor(Math.random() * 13) / 4; r.v = 3 + Math.floor(Math.random() * 13) / 4; }
     }
-    houseSel = saveSpot(r).id;
+    houseSel = saveShown(r).id;
     commit();
     const el = $('#room');
     if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   function houseTurn() {
-    const r = housePlaced().find(x => x.id === houseSel);
+    const r = houseShown().find(x => x.id === houseSel);
     if (!r || r.kind !== 'furn') return;
-    const a = HO.anchor(r), t = { ...r, flip: !r.flip };
-    saveSpot(HO.isWall(r) ? t : HO.place(t, a[0], a[1]));
+    saveShown(HO.turn(r));
     commit();
   }
   function houseStore() {
@@ -462,8 +463,10 @@
   }
   function viewHome() {
     if (!HO || !AR) return '<div class="card empty">Das Zimmer konnte nicht geladen werden.</div>';
-    const list = housePlaced(), sel = houseEdit && list.find(r => r.id === houseSel);
-    let html = `<div class="room ${houseEdit ? 'edit' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)))}</div>`;
+    const list = houseShown(), sel = houseEdit && list.find(r => r.id === houseSel);
+    let html = `<div class="room ${houseEdit ? 'edit' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)))}
+      <button class="roomturn l" data-action="home-view" data-n="3" aria-label="Zimmer nach links drehen">↺</button>
+      <button class="roomturn r" data-action="home-view" data-n="1" aria-label="Zimmer nach rechts drehen">↻</button></div>`;
     if (!houseEdit) {
       return html + `<div class="center"><button class="btn" data-action="home-edit">Einrichten</button></div>
         <p class="hint center">Hier ist Platz für deine Pflanzen, Möbel, Fundstücke und Trophäen. Möbel gibt es im Laden oder manchmal nach einer Quest.</p>`;
@@ -487,7 +490,7 @@
     const g = e.target.closest('[data-pid]');
     if (!g) { if (houseSel) { houseSel = ''; render(); } return; }
     e.preventDefault();
-    const list = housePlaced(), r = list.find(x => x.id === g.dataset.pid);
+    const list = houseShown(), r = list.find(x => x.id === g.dataset.pid);
     if (!r) return;
     const pt = roomPoint(e), own = g.transform.baseVal.consolidate().matrix;
     let a = [own.e, own.f];
@@ -505,14 +508,14 @@
     d.next = s ? { ...d.r, on: s.on, slot: s.slot } : HO.place(d.r, x, y);
     const q = s ? [s.x, s.y] : HO.anchor(d.next);
     d.g.setAttribute('transform', `translate(${q[0]} ${q[1]})`);
-    if (HO.isWall(d.r)) d.g.querySelector('g').setAttribute('transform', d.next.flip ? 'scale(-1 1)' : 'scale(1 1)');
+    if (HO.isWall(d.r)) d.g.querySelector('g').setAttribute('transform', d.next.dir % 2 ? 'scale(-1 1)' : 'scale(1 1)');
   });
   const endDrag = (e) => {
     const d = houseDrag;
     if (!d || e.pointerId !== d.id) return;
     houseDrag = null;
     houseSel = d.r.id;
-    if (d.moved && e.type === 'pointerup') { saveSpot(d.next); commit(); } else render();
+    if (d.moved && e.type === 'pointerup') { saveShown(d.next); commit(); } else render();
   };
   document.addEventListener('pointerup', endDrag);
   document.addEventListener('pointercancel', endDrag);
@@ -1891,6 +1894,12 @@
       case 'drink-undo': undoDrink(); break;
       case 'home': tab = 'collection'; collectionView = 'home'; render(); window.scrollTo(0, 0); break;
       case 'home-edit': houseEdit = !houseEdit; houseSel = ''; render(); break;
+      case 'home-view': {
+        houseView = (houseView + Number(t.dataset.n)) % 4;
+        const s = housePlaced().find(x => x.id === houseSel);
+        if (s && HO.isWall(s) && HO.rot(s, houseView).dir > 1) houseSel = ''; // hängt jetzt an einer verdeckten Wand
+        render(); break;
+      }
       case 'home-cat': houseCat = t.dataset.v; render(); break;
       case 'home-add': houseAdd(t.dataset.kind, t.dataset.ref); break;
       case 'home-turn': houseTurn(); break;
