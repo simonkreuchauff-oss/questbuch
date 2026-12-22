@@ -1087,6 +1087,7 @@
   const pushCfg = () => ({ ...PUSH_DEFAULT, ...(state.settings.push || {}) });
   const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const pushTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin'; } catch { return 'Europe/Berlin'; } };
+  let appVersion = ''; // wird beim Start aus dem Offline-Speicher gelesen
   let pushDevice = null; // ist dieses Gerät angemeldet? null = noch nicht geprüft
   let pushBusy = false;
   const b64uToBytes = (s) => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
@@ -1705,7 +1706,7 @@
       <button class="btn secondary small" data-action="fresh">Neu anfangen</button>
       ${state.settings.freshFrom ? `<p class="hint">Neu gestartet am ${new Date(state.settings.freshFrom).toLocaleDateString('de-DE')}.</p><button class="linkbtn small" data-action="fresh-undo">Neuanfang zurücknehmen</button>` : ''}
     </div>
-    <p class="center muted small">${esc(APP_NAME)} · mit 💜 gebaut</p>`;
+    <p class="center muted small">${esc(APP_NAME)}${appVersion ? ' ' + esc(appVersion) : ''} · mit 💜 gebaut</p>`;
     return html;
   }
 
@@ -2568,6 +2569,11 @@
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').then(pushCheck).catch(() => {});
   }
+  // Versionsnummer für das Profil, aus dem Namen des Offline-Speichers (CACHE in sw.js)
+  if (window.caches) caches.keys().then((keys) => {
+    const v = keys.map(k => (k.match(/^questbuch-(v\d+)$/) || [])[1]).filter(Boolean).sort((a, b) => b.slice(1) - a.slice(1))[0];
+    if (v) { appVersion = v; if (tab === 'profile' && !modalOpen) render(); }
+  }).catch(() => {});
   // Eine Erinnerung wurde angetippt, während die App schon offen war
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
     if (e.data && e.data.type === 'open-tab' && ['today', 'quests', 'profile'].includes(e.data.tab)) { tab = e.data.tab; if (!modalOpen) render(); }
