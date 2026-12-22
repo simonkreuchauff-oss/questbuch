@@ -1,6 +1,6 @@
 // Service Worker: macht die App offline nutzbar.
 // Bei jeder Änderung an den App-Dateien die Versionsnummer erhöhen.
-const CACHE = 'questbuch-v24';
+const CACHE = 'questbuch-v25';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './icons.js', './arena.js', './house.js', './images/monsters/goblin.webp', './images/monsters/wolf.webp', './images/monsters/troll.webp', './fonts/fraunces-800.woff2', './fonts/nunito-600.woff2', './fonts/nunito-800.woff2', './config.js', './lib/supabase-2.121.0.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
@@ -42,7 +42,7 @@ self.addEventListener('fetch', (e) => {
   // Alles andere (Supabase-Datenbank) geht ganz normal übers Netz.
 });
 
-// Erinnerungen (Push). Die Supabase-Funktion „erinnerungen“ schickt { title, body, tag, tab }.
+// Erinnerungen (Push). Die Supabase-Funktion „erinnerungen“ schickt { title, body, tag, tab, quest? }.
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
@@ -51,16 +51,22 @@ self.addEventListener('push', (e) => {
     tag: d.tag || 'questbuch',
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
-    data: { tab: d.tab || 'today' }
+    data: { tab: d.tab || 'today', quest: d.quest || '' },
+    // Knopf direkt in der Mitteilung (Android, PC). Das iPhone zeigt keine Knöpfe,
+    // dort fragt die App nach dem Antippen „Erledigt?“.
+    actions: d.quest ? [{ action: 'done', title: '✓ Erledigt' }] : []
   }));
 });
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const tab = (e.notification.data && e.notification.data.tab) || 'today';
+  const data = e.notification.data || {};
+  const tab = data.tab || 'today';
+  const quest = data.quest || '';
+  const done = e.action === 'done' && quest ? 1 : 0; // Knopf „Erledigt“ gedrückt: gleich abhaken
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     const open = list.find((c) => c.url.startsWith(self.registration.scope));
-    if (open) { open.postMessage({ type: 'open-tab', tab }); return open.focus(); }
-    return self.clients.openWindow('./?tab=' + tab);
+    if (open) { open.postMessage({ type: 'open-tab', tab, quest, done }); return open.focus(); }
+    return self.clients.openWindow('./?tab=' + tab + (quest ? '&quest=' + encodeURIComponent(quest) : '') + (done ? '&done=1' : ''));
   }));
 });

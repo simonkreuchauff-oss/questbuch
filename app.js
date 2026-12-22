@@ -1253,9 +1253,12 @@
   function isDone(q) {
     const cs = compsFor(q.id);
     if (q.type === 'daily') return cs.some(c => c.date === today());
-    if (q.type === 'weekly') return cs.some(c => c.week === weekKey());
+    if (q.type === 'weekly') return perWeek(q) > 1 ? cs.some(c => c.date === today()) : cs.some(c => c.week === weekKey());
     return cs.length > 0;
   }
+  // „x-mal pro Woche“ (nur wöchentliche Quests): ohne perWeek gilt einmal
+  function perWeek(q) { return q.type === 'weekly' && q.perWeek > 1 ? Math.min(7, q.perWeek) : 1; }
+  function weekCount(q) { return compsFor(q.id).filter(c => c.week === weekKey()).length; }
   function isDueToday(q) {
     if (q.type !== 'daily') return true;
     const days = (q.weekdays && q.weekdays.length) ? q.weekdays : [1, 2, 3, 4, 5, 6, 7];
@@ -1265,7 +1268,7 @@
   // den Zeitraum in doneFor (Tag, Woche oder einmalig) und ist danach wieder offen.
   const STEP_MAX = 8;
   const stepsOf = (q) => Array.isArray(q.steps) ? q.steps : [];
-  const stepPeriod = (q) => q.type === 'daily' ? today() : q.type === 'weekly' ? weekKey() : 'once';
+  const stepPeriod = (q) => q.type === 'daily' || perWeek(q) > 1 ? today() : q.type === 'weekly' ? weekKey() : 'once';
   const stepDone = (q, s) => s.doneFor === stepPeriod(q);
   function toggleStep(qid, sid) {
     const q = state.quests[qid];
@@ -1304,6 +1307,11 @@
     };
     if (mult > 1) c.mult = mult;
     const events = [];
+    // „x-mal pro Woche“: Beim Erreichen des Wochenziels gibt es XP und Münzen noch einmal obendrauf
+    if (perWeek(q) > 1 && weekCount(q) === perWeek(q) - 1) {
+      c.goal = true; c.xp += Math.round(d.xp * mult); c.coins += d.coins;
+      setTimeout(() => toast('🎯 Wochenziel erreicht!', `„${q.title}“ ${perWeek(q)}× geschafft. Der Bonus ist schon drin.`), 2600);
+    }
     if (Math.random() < (DROP_CHANCE[q.difficulty] ?? 0.1)) {
       const item = rollItem(RARITY_WEIGHTS[q.difficulty] || RARITY_WEIGHTS.easy);
       const drop = put('drops', { id: uid(), itemId: item.id, ts, reason: 'quest', completionId: c.id });
@@ -1336,7 +1344,7 @@
     }
     events.push(...checkAchievements());
     commit();
-    toast(`+${c.xp} XP${mult > 1 ? ' (×' + fmtMult(mult) + ')' : ''} · +${d.coins} 🪙`, pick(PRAISE) + (charOf() ? ' · +1 Kampfmarke' : ''));
+    toast(`+${c.xp} XP${mult > 1 ? ' (×' + fmtMult(mult) + ')' : ''} · +${c.coins} 🪙`, pick(PRAISE) + (charOf() ? ' · +1 Kampfmarke' : ''));
     if (events.length) queueEvents(events);
   }
 
@@ -1344,7 +1352,7 @@
     const q = state.quests[qid];
     if (!q) return;
     const cs = compsFor(qid)
-      .filter(c => q.type === 'daily' ? c.date === today() : q.type === 'weekly' ? c.week === weekKey() : true)
+      .filter(c => q.type === 'daily' || perWeek(q) > 1 ? c.date === today() : q.type === 'weekly' ? c.week === weekKey() : true)
       .sort((a, b) => b.ts - a.ts);
     const c = cs[0];
     if (!c) return;
@@ -1455,9 +1463,13 @@
       if (q.type === 'daily') {
         const wd = (q.weekdays && q.weekdays.length && q.weekdays.length < 7) ? q.weekdays.map(i => WEEKDAYS[i - 1]).join(' ') : 'jeden Tag';
         extra = `<span class="badge">🔁 ${wd}</span>`;
-      } else if (q.type === 'weekly') extra = '<span class="badge">📅 1× pro Woche</span>';
-      if (q.remind && q.remind.time) extra += `<span class="badge">🔔 ${q.type === 'weekly' ? WEEKDAYS[(q.remind.day || 1) - 1] + ' ' : q.type === 'once' && q.remind.date ? fmtDate(q.remind.date) + ', ' : ''}${esc(q.remind.time)}</span>`;
+      } else if (q.type === 'weekly') extra = `<span class="badge">📅 ${perWeek(q)}× pro Woche</span>`;
+      if (q.remind && q.remind.time) extra += `<span class="badge">🔔 ${q.type === 'weekly' && perWeek(q) === 1 ?WEEKDAYS[(q.remind.day || 1) - 1] + ' ' : q.type === 'once' && q.remind.date ? fmtDate(q.remind.date) + ', ' : ''}${esc(q.remind.time)}</span>`;
       if (stepsOf(q).length) extra += `<span class="badge">👣 ${stepsOf(q).length} ${stepsOf(q).length === 1 ? 'Schritt' : 'Schritte'}</span>`;
+    }
+    if (!opts.manage && perWeek(q) > 1) {
+      const n = weekCount(q), goal = perWeek(q);
+      extra += `<span class="badge">${n >= goal ? '🎯' : '📅'} ${n}/${goal} diese Woche</span>`;
     }
     if (q.type === 'once' && q.due && !done) {
       const diff = dayDiff(today(), q.due);
@@ -1524,7 +1536,7 @@
       html += sortDone(daily).map(x => questRow(x.q, { done: x.d })).join('');
     }
     if (weekly.length) {
-      const doneN = weekly.filter(isDone).length;
+      const doneN = weekly.filter(q => perWeek(q) > 1 ? weekCount(q) >= perWeek(q) : isDone(q)).length;
       html += `<h2 class="section">Diese Woche <small>${doneN}/${weekly.length}</small></h2>`;
       html += sortDone(weekly).map(x => questRow(x.q, { done: x.d })).join('');
     }
@@ -2014,6 +2026,9 @@
           <div class="chips">${radio('type', Object.entries(TYPES), q.type)}</div></div>
         <div class="field" id="f-weekdays" style="margin-top:14px"><span class="lbl">An welchen Tagen?</span>
           <div class="chips">${WEEKDAYS.map((l, i) => `<label class="chip"><input type="checkbox" name="wd" value="${i + 1}" ${wd.includes(i + 1) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
+        <label class="field" id="f-perweek" style="margin-top:14px"><span class="lbl">Wie oft pro Woche?</span>
+          <select name="perweek">${[1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${perWeek(q) === n ? 'selected' : ''}>${n === 1 ? 'einmal' : n + '-mal'}</option>`).join('')}</select>
+          <span class="hint">Bei mehrmals: an beliebigen Tagen, höchstens einmal am Tag. Beim Erreichen gibt es einen Bonus.</span></label>
         <label class="field" id="f-due" style="margin-top:14px"><span class="lbl">Geplant für (optional)</span>
           <input type="date" name="due" value="${esc(q.due || '')}"></label>
         <div class="field" style="margin-top:14px"><span class="lbl">🔔 Erinnerung (optional)</span>
@@ -2036,12 +2051,14 @@
         const t = form.type.value;
         el.querySelector('#f-weekdays').style.display = t === 'daily' ? '' : 'none';
         el.querySelector('#f-due').style.display = t === 'once' ? '' : 'none';
-        el.querySelector('#f-rday').style.display = t === 'weekly' ? '' : 'none';
+        el.querySelector('#f-perweek').style.display = t === 'weekly' ? '' : 'none';
+        el.querySelector('#f-rday').style.display = t === 'weekly' && form.perweek.value === '1' ? '' : 'none';
         el.querySelector('#f-rdate').style.display = t === 'once' ? '' : 'none';
       };
       const clr = el.querySelector('[data-m=r-clear]');
       if (clr) clr.onclick = () => { form['r-time'].value = ''; clr.remove(); };
       form.querySelectorAll('input[name=type]').forEach(i => i.addEventListener('change', toggleFields));
+      form.perweek.addEventListener('change', toggleFields);
       toggleFields();
       if (isNew) setTimeout(() => form.title.focus(), 250);
       el.querySelector('[data-m=cancel]').onclick = closeModal;
@@ -2066,9 +2083,11 @@
           source: fd.get('source'), difficulty: fd.get('difficulty'), type: fd.get('type'),
           weekdays, due: fd.get('type') === 'once' ? (fd.get('due') || '') : ''
         };
+        const pw = Number(fd.get('perweek')) || 1;
+        if (fd.get('type') === 'weekly' && pw > 1) rec.perWeek = pw; else delete rec.perWeek;
         // Erinnerung: Dailies an ihren Tagen, Weeklies an einem Wochentag, Einmaliges an einem Datum
         const rt = String(fd.get('r-time') || ''), type = fd.get('type');
-        if (rt) rec.remind = { time: rt, hide: !!fd.get('r-hide'), ...(type === 'weekly' ? { day: Number(fd.get('r-day')) || 1 } : {}), ...(type === 'once' ? { date: fd.get('r-date') || rec.due || today() } : {}) };
+        if (rt) rec.remind = { time: rt, hide: !!fd.get('r-hide'), ...(type === 'weekly' && !rec.perWeek ? { day: Number(fd.get('r-day')) || 1 } : {}), ...(type === 'once' ? { date: fd.get('r-date') || rec.due || today() } : {}) };
         else delete rec.remind;
         put('quests', rec);
         closeModal(); commit();
@@ -2152,6 +2171,21 @@
     }
     openModal(html + `<div class="actions"><button class="btn" data-m="ok">Weiter</button></div>`, (el) => {
       el.querySelector('[data-m=ok]').onclick = closeModal;
+    });
+  }
+
+  // Eine Quest-Erinnerung wurde angetippt: direkt abhaken oder auf später lassen
+  function questPrompt(qid, doneNow = false) {
+    const q = state.quests[qid];
+    if (!q || q.deleted) return;
+    if (isDone(q)) { toast('Schon erledigt 💜', q.title); return; }
+    if (doneNow) { completeQuest(qid); return; } // Knopf „Erledigt“ in der Mitteilung
+    if (modalOpen) closeModal();
+    openModal(`<div class="celebrate"><span class="big">🔔</span><h3>${esc(q.title)}</h3>
+      <p>Hast du es schon geschafft? Wenn nicht, ist das völlig okay.</p></div>
+      <div class="actions"><button class="btn secondary" data-m="later">Später</button><button class="btn" data-m="done">✓ Erledigt</button></div>`, (el) => {
+      el.querySelector('[data-m=later]').onclick = closeModal;
+      el.querySelector('[data-m=done]').onclick = () => { closeModal(); completeQuest(qid); };
     });
   }
 
@@ -2593,12 +2627,27 @@
   // -------------------------------------------------------------------
   document.title = APP_NAME;
   // Aus einer Erinnerung geöffnet: gleich den passenden Reiter zeigen
-  const startTab = new URLSearchParams(location.search).get('tab');
+  const startQs = new URLSearchParams(location.search), startTab = startQs.get('tab'), startQuest = startQs.get('quest');
   if (['today', 'quests', 'profile'].includes(startTab)) { tab = startTab; history.replaceState(null, '', location.pathname); }
   render();
+  if (startQuest) setTimeout(() => questPrompt(startQuest, startQs.get('done') === '1'), 300);
   initSync();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').then(pushCheck).catch(() => {});
+    const hadSW = !!navigator.serviceWorker.controller; // beim allerersten Start gibt es noch keinen
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      pushCheck();
+      // Beim Zurückkehren in die App (iPhone lädt sie dabei nicht neu) nach einer neuen Version fragen
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // Neue Version ist aktiv → Hinweis mit Knopf, statt die App zweimal schließen zu müssen
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadSW || document.querySelector('.updatebar')) return;
+      const bar = document.createElement('div');
+      bar.className = 'updatebar';
+      bar.innerHTML = '<span>✨ Eine neue Version ist da.</span><button class="btn small">Aktualisieren</button>';
+      bar.querySelector('button').addEventListener('click', () => location.reload());
+      document.body.appendChild(bar);
+    });
   }
   // Versionsnummer für das Profil, aus dem Namen des Offline-Speichers (CACHE in sw.js)
   if (window.caches) caches.keys().then((keys) => {
@@ -2607,9 +2656,12 @@
   }).catch(() => {});
   // Eine Erinnerung wurde angetippt, während die App schon offen war
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
-    if (e.data && e.data.type === 'open-tab' && ['today', 'quests', 'profile'].includes(e.data.tab)) { tab = e.data.tab; if (!modalOpen) render(); }
+    if (e.data && e.data.type === 'open-tab' && ['today', 'quests', 'profile'].includes(e.data.tab)) {
+      tab = e.data.tab; if (!modalOpen) render();
+      if (e.data.quest) questPrompt(e.data.quest, !!e.data.done);
+    }
   });
 
   // Für Tests im Browser erreichbar
-  window.__questbuch = { get state() { return state; }, levelInfo, computeStats, merge };
+  window.__questbuch = { get state() { return state; }, levelInfo, computeStats, merge, completeQuest, questPrompt, totals };
 })();

@@ -38,7 +38,7 @@ async function appServer() {
 }
 
 type Sub = { endpoint: string; user_id: string; p256dh: string; auth: string };
-type Msg = { title: string; body: string; tag: string; tab: string };
+type Msg = { title: string; body: string; tag: string; tab: string; quest?: string };
 
 // An alle Geräte einer Person schicken. Abgelaufene Geräte werden entfernt.
 async function send(subs: Sub[], msg: Msg): Promise<number> {
@@ -97,8 +97,12 @@ function reminders(s: any): { key: string; msg: Msg }[] {
   if (rest) return []; // Ruhetag: ganz still
 
   const comps = alive(s.completions);
-  const isDone = (q: { id: string; type: string }) => comps.some(x => x.questId === q.id &&
-    (q.type === 'daily' ? x.date === c.dayKey : q.type === 'weekly' ? x.week === c.weekKey : true));
+  // „x-mal pro Woche“ (perWeek > 1): höchstens einmal am Tag, bis das Wochenziel erreicht ist
+  const multi = (q: { type: string; perWeek?: number }) => q.type === 'weekly' && (q.perWeek || 1) > 1;
+  const weekCount = (q: { id: string }) => comps.filter(x => x.questId === q.id && x.week === c.weekKey).length;
+  const isDone = (q: { id: string; type: string; perWeek?: number }) => (multi(q) && weekCount(q) >= (q.perWeek || 1)) ||
+    comps.some(x => x.questId === q.id &&
+      (q.type === 'daily' || multi(q) ? x.date === c.dayKey : q.type === 'weekly' ? x.week === c.weekKey : true));
   const dueToday = (q: { type: string; weekdays?: number[] }) =>
     q.type !== 'daily' || (q.weekdays && q.weekdays.length ? q.weekdays : [1, 2, 3, 4, 5, 6, 7]).includes(c.wd);
   const quests = alive(s.quests);
@@ -128,13 +132,13 @@ function reminders(s: any): { key: string; msg: Msg }[] {
   for (const q of quests) {
     const r = q.remind;
     if (!r || !r.time || isDone(q) || !due(c.now, r.time)) continue;
-    const today = q.type === 'daily' ? dueToday(q) : q.type === 'weekly' ? (r.day || 1) === c.wd : r.date === c.dayKey;
+    const today = q.type === 'daily' ? dueToday(q) : multi(q) ? true : q.type === 'weekly' ? (r.day || 1) === c.wd : r.date === c.dayKey;
     if (!today) continue;
     const step = !r.hide && Array.isArray(q.steps) && q.steps[0] && q.steps[0].text;
     out.push({ key: `q:${q.id}:${c.dayKey}`, msg: {
       title: r.hide ? 'Eine Quest wartet auf dich ✨' : `Zeit für: ${q.title}`,
       body: r.hide ? 'Tippe hier, um sie dir anzusehen.' : step ? `Erster kleiner Schritt: ${step}` : pick(['Du schaffst das, Schritt für Schritt.', 'Fang einfach klein an. Das zählt schon.']),
-      tag: 'q-' + q.id, tab: 'today' } });
+      tag: 'q-' + q.id, tab: 'today', quest: q.id } }); // quest: App fragt beim Antippen „Erledigt?“
   }
   return out;
 }
