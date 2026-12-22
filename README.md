@@ -1,1 +1,45 @@
-# questbuch
+# Questbuch
+
+Eine To-do-App, die sich wie ein kleines Abenteuer anfühlt: Aufgaben sind Quests, dafür gibt es Erfahrungspunkte, Münzen und Fundstücke. Nichts wird bestraft, und Ruhetage sind ausdrücklich erlaubt.
+
+**App öffnen:** https://simonkreuchauff-oss.github.io/questbuch/
+
+Die App läuft im Browser auf iPhone, iPad, Android und PC, auch offline. Du brauchst nur ein Konto, wenn deine Quests auf mehreren Geräten gleich sein sollen.
+
+## Für neue Leute: So geht's los
+
+1. **App öffnen:** den Link oben antippen.
+2. **Auf den Home-Bildschirm legen:**
+   - iPhone und iPad (Safari): Teilen → „Zum Home-Bildschirm“
+   - Android (Chrome): Menü ⋮ → „Zum Startbildschirm hinzufügen“ oder „App installieren“
+   - PC (Edge oder Chrome): Installieren-Symbol rechts in der Adressleiste
+3. **Anmelden:** die App vom Home-Bildschirm starten, unten auf „Profil“ gehen und dich mit E-Mail und Startpasswort anmelden. Beides bekommst du von der Person, die dich eingeladen hat.
+4. **Eigenes Passwort setzen:** Profil → Synchronisation → „Passwort ändern“.
+5. **Erste Quest anlegen:** auf „Heute“ das **+** antippen. Gern etwas ganz Kleines.
+
+**Gut zu wissen**
+
+- Bitte benutze auf jedem Gerät nur dein eigenes Konto. Was in der App auf dem Gerät schon eingetragen ist, wird beim Anmelden in das Konto übernommen, auch wenn es von jemand anderem stammt.
+- Deine Einträge liegen auf deinem Gerät und, wenn du angemeldet bist, in der Datenbank (Supabase). Wer die Datenbank verwaltet, kann sie dort technisch einsehen.
+- Unter Profil → „Sicherung speichern“ kannst du deine Daten jederzeit als Datei sichern.
+
+## Für Verwaltende: Neue Person einladen
+
+Eine Registrierung in der App gibt es absichtlich nicht. Konten werden von Hand in Supabase angelegt.
+
+1. Im [Supabase-Dashboard](https://supabase.com/dashboard) das Projekt öffnen.
+2. **Vor der ersten Einladung prüfen:** Bei der Tabelle `quest_state` muss Row Level Security (RLS) eingeschaltet sein. Nur so sieht jede Person ausschließlich ihre eigenen Daten.
+3. **Authentication → Users → Add user → Create new user** wählen.
+4. E-Mail und ein zufälliges Startpasswort eintragen und „Auto Confirm User“ einschalten.
+5. Den App-Link und das Startpasswort auf getrennten Wegen schicken und darum bitten, das Passwort gleich zu ändern.
+
+**Hinweise**
+
+- „Send invitation“ und „Send password recovery“ funktionieren mit dieser App nicht, weil es keine Seite zum Festlegen des Passworts gibt.
+- Ein Konto nicht löschen, nur weil das Passwort vergessen wurde: Dabei können die gespeicherten Daten verloren gehen.
+- Kostenlose Supabase-Projekte können nach längerer Zeit ohne Zugriffe pausiert werden. Im Dashboard lassen sie sich wieder starten.
+- Dieses Repository ist öffentlich. Hier gehören keine Namen, E-Mail-Adressen oder Passwörter hinein.
+
+## Für alle, die am Code arbeiten
+
+Reines HTML, CSS und JavaScript ohne Build-Schritt. Technik, Datenmodell und Spielregeln stehen in [UEBERGABE.md](UEBERGABE.md).

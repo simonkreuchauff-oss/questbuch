@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v10`.*
+*Stand: Version `questbuch-v11`.*
 
 ## 1. Worum es geht
 
@@ -24,7 +24,7 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 
 - **Reine Web-App ohne Build-Schritt** (HTML/CSS/JavaScript), installierbar (PWA) und offlinefähig.
 - **Hosting:** GitHub Pages aus einem **öffentlichen** Repository (nur Code, keine Nutzerdaten, keine Geheimnisse).
-- **Synchronisation und Login:** Supabase (Free-Plan, Region Frankfurt), E-Mail und Passwort, Registrierung abgeschaltet, Konten werden manuell angelegt. Die Supabase-Bibliothek kommt zur Laufzeit von jsdelivr (`@supabase/supabase-js@2/+esm`).
+- **Synchronisation und Login:** Supabase (Free-Plan, Region Frankfurt), E-Mail und Passwort, Registrierung abgeschaltet, Konten werden manuell angelegt. Die Supabase-Bibliothek liegt in fester Version im Repository (`lib/`), es wird kein fremder Server für Code angefragt. Das Passwort lässt sich im Profil ändern.
 - **Schriften** liegen im Repository (`fonts/`, Fraunces 800 und Nunito 600/800, Lizenz SIL OFL). Es werden keine Fremdserver für Schriften angefragt.
 - Login, Synchronisation und Installation sind auf echten Geräten getestet und funktionieren.
 
@@ -41,9 +41,21 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 | `sw.js` | Offline-Speicher. **Bei Änderungen `CACHE` hochzählen und neue Dateien in `ASSETS` eintragen** |
 | `manifest.webmanifest`, `icons/` | Installation als App |
 | `fonts/` | selbst gehostete Schriften |
+| `lib/` | Supabase-Bibliothek (`supabase-2.121.0.js`, Lizenz MIT) |
 | `images/monsters/` | Monsterbilder als WebP (`goblin`, `wolf`, `troll`), 320 × 320, transparent |
 
 Datenbank: Tabelle `public.quest_state(user_id uuid primary key references auth.users, data jsonb, updated_at timestamptz)` mit Row Level Security. Eine Zeile pro Nutzer, drei Regeln (lesen, anlegen, ändern jeweils nur für `auth.uid() = user_id`), Rechte für `authenticated` per `grant`.
+
+### Supabase-Bibliothek aktualisieren
+
+Ein- bis zweimal im Jahr und bei Sicherheitslücken. In der Version 2.x bleiben.
+
+1. Paket `@supabase/supabase-js` in der gewünschten Version von npm laden und die Prüfsumme (`dist.integrity`) vergleichen.
+2. Daraus `dist/umd/supabase.js` unverändert als `lib/supabase-<Version>.js` ablegen, die alte Datei entfernen.
+3. Den Dateinamen in `app.js` (`SUPABASE_LIB`) und in `sw.js` (`ASSETS`) anpassen, `CACHE` hochzählen.
+4. Anmelden, Synchronisieren und Offline-Start testen.
+
+Aktuell: 2.121.0, Paket-Prüfsumme `sha512-SvsOszZwEBWk3UFlt8uaRcrKjPVnL56rj3qTEVk7FpoB4neJfZac4cc9yKSpvSeYamtJUAL23nkedcfzjAZavQ==`, SHA-256 der Datei `4ec3b7e87b1e41c3b11e62ff3a5a066bb8f35cc18a9f06ea97e03ed58952b782`.
 
 ### Aufbau von `app.js` (grob)
 
@@ -147,6 +159,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v11:** Supabase-Bibliothek fest eingebunden (`lib/`) statt von jsdelivr; „Passwort ändern“ im Profil; README mit Anleitung für neue Leute.
 - **v10:** Schriften und Monsterbilder in die richtigen Ordner verschoben (`fonts/`, `images/monsters/`). Sie wurden vorher nicht gefunden, dadurch ließ sich auch der Offline-Speicher von v9 nicht installieren.
 - **v9:** Laden mit Ausrüstung (19 Teile) und Tränken statt Real-Life-Belohnungen (diese bleiben optional im Laden); Kampfmarken statt Pause; Beute nach Siegen; Monsterbilder als WebP.
 - **v8:** Neuer Look „Taverne bei Nacht“, selbst gehostete Schriften, W20 im Kampf.

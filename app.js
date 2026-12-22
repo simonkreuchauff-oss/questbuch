@@ -1145,7 +1145,10 @@
       const st2 = { ok: '✓ synchronisiert', busy: 'synchronisiere …', offline: '⚠️ offline – wird nachgeholt' }[sync.status] || '';
       html += `<div class="row"><div class="grow small">Angemeldet als <b>${esc(sync.session.user.email)}</b><br><span class="muted">${st2}${sync.last ? ' · ' + sync.last.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : ''}</span></div>
         <button class="btn secondary small" data-action="sync-now">Jetzt</button></div>
-        <button class="linkbtn small" data-action="logout" style="margin-top:10px">Abmelden</button>`;
+        <div class="row" style="gap:18px; margin-top:10px">
+          <button class="linkbtn small" data-action="password">Passwort ändern</button>
+          <button class="linkbtn small" data-action="logout">Abmelden</button>
+        </div>`;
     }
     html += `</div>`;
 
@@ -1192,6 +1195,53 @@
       <button class="btn ${danger ? 'danger' : ''}" data-m="ok">${esc(okLabel)}</button></div>`, (el) => {
       el.querySelector('[data-m=cancel]').onclick = closeModal;
       el.querySelector('[data-m=ok]').onclick = () => { closeModal(); onOk(); };
+    });
+  }
+
+  // Passwort ändern: Das bisherige wird durch eine erneute Anmeldung geprüft.
+  const PW_MIN = 8;
+  function passwordError(err) {
+    if (err.code === 'invalid_credentials') return 'Das bisherige Passwort stimmt nicht.';
+    if (err.code === 'same_password') return 'Das neue Passwort ist das gleiche wie bisher.';
+    if (err.code === 'weak_password') return 'Das neue Passwort ist zu leicht zu erraten. Nimm gern ein längeres.';
+    if (err.code === 'over_request_rate_limit') return 'Das waren viele Versuche. Probier es in ein paar Minuten noch einmal.';
+    return 'Das hat gerade nicht geklappt. Bist du online?';
+  }
+  function passwordDialog() {
+    if (!sync.client || !sync.session) return;
+    const email = sync.session.user.email;
+    openModal(`<h3>Passwort ändern</h3>
+      <form id="password-form">
+        <input type="email" name="email" value="${esc(email)}" autocomplete="username" readonly hidden>
+        <label class="field"><span class="lbl">Bisheriges Passwort</span><input type="password" name="old" autocomplete="current-password" required></label>
+        <label class="field"><span class="lbl">Neues Passwort</span><input type="password" name="new1" autocomplete="new-password" minlength="${PW_MIN}" required></label>
+        <label class="field"><span class="lbl">Neues Passwort wiederholen</span><input type="password" name="new2" autocomplete="new-password" minlength="${PW_MIN}" required></label>
+        <p class="hint" role="status" data-m="msg">Mindestens ${PW_MIN} Zeichen. Am besten eines, das du nur hier benutzt.</p>
+        <div class="actions">
+          <button class="btn secondary" type="button" data-m="cancel">Abbrechen</button>
+          <button class="btn" type="submit">Speichern</button>
+        </div>
+      </form>`, (el) => {
+      const form = el.querySelector('form');
+      const btn = form.querySelector('button[type=submit]');
+      const say = (text) => { form.querySelector('[data-m=msg]').textContent = text; btn.disabled = false; btn.textContent = 'Speichern'; };
+      el.querySelector('[data-m=cancel]').onclick = closeModal;
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const oldPw = String(fd.get('old')), newPw = String(fd.get('new1'));
+        if (newPw.length < PW_MIN) return say(`Das neue Passwort braucht mindestens ${PW_MIN} Zeichen.`);
+        if (newPw !== String(fd.get('new2'))) return say('Die beiden neuen Passwörter sind noch nicht gleich.');
+        btn.disabled = true; btn.textContent = 'Speichere …';
+        try {
+          const check = await sync.client.auth.signInWithPassword({ email, password: oldPw });
+          if (check.error) return say(passwordError(check.error));
+          const { error } = await sync.client.auth.updateUser({ password: newPw, current_password: oldPw });
+          if (error) return say(passwordError(error));
+          if (form.isConnected) closeModal();
+          toast('Passwort geändert ✓', 'Auf anderen Geräten meldest du dich eventuell neu an.');
+        } catch (err) { console.warn(err); say(passwordError(err)); }
+      };
     });
   }
 
@@ -1452,6 +1502,7 @@
       case 'med-undo': remove('meds', id); commit(); toast('Eintrag entfernt'); break;
       case 'export': exportData(); break;
       case 'sync-now': syncNow(); break;
+      case 'password': passwordDialog(); break;
       case 'logout': confirmDialog('Abmelden?', 'Abmelden', () => sync.client.auth.signOut()); break;
     }
   });
@@ -1563,11 +1614,22 @@
       if (sync.pending) { sync.pending = false; syncNow(); }
     }
   }
+  // Liegt fest im Repository (siehe UEBERGABE.md, „Supabase-Bibliothek aktualisieren“)
+  const SUPABASE_LIB = 'lib/supabase-2.121.0.js';
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('Nicht geladen: ' + src));
+      document.head.appendChild(s);
+    });
+  }
   async function initSync() {
     if (!SYNC_ENABLED) return;
     try {
-      const mod = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-      sync.client = mod.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
+      await loadScript(SUPABASE_LIB);
+      sync.client = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
       });
       const { data } = await sync.client.auth.getSession();
