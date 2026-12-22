@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v19`.*
+*Stand: Version `questbuch-v20`.*
 
 ## 1. Worum es geht
 
@@ -89,7 +89,8 @@ state = {
               drinksEnabled (Standard an), bookFrom (Einträge davor zeigt das Questbuch nicht),
               charBio (eigener Text, höchstens 400 Zeichen), petBio: { [petId]: Text },
               petNames: { [petId]: eigener Name, höchstens 24 Zeichen },
-              roomWall, roomFloor (gewählte Tapete und Boden, z. B. `wall-stars`) },
+              roomWall, roomFloor (gewählte Tapete und Boden, z. B. `wall-stars`),
+              freshFrom (Zeitpunkt des Neuanfangs, 0 = keiner), freshBefore: { alloc, petAlloc } },
   quests (optional steps: [{ id, text, doneFor }]), completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
   meals:   { [YYYY-MM-DD-slot]: { date, slot: breakfast|lunch|dinner, ts, paid?, cost? } },
   meds:    { [id]: { ts } },
@@ -120,6 +121,8 @@ state = {
 
 - **Level:** Level 2 braucht 75 XP, jede weitere Stufe 25 XP mehr. Jeder Aufstieg bringt einen garantierten Gegenstand (mindestens selten). Erfolge geben +10 Münzen.
 - **Serie:** Tage mit mindestens einer erledigten Quest oder einem Ruhetag.
+- **Freischalten im Laden** (`SHOP_LEVEL` in `app.js`): Ausrüstung, Möbel, Tapeten und Böden kommen nach und nach bis Level 10 dazu. Zu sehen ist nur die nächste Stufe („ab Level 5“). Tränke gibt es immer. Besitz bleibt immer nutzbar, Funde und Beute sind nicht ans Level gebunden.
+- **Neuanfang** (Profil): setzt nur `freshFrom`. XP und Münzen zählen dann ab diesem Zeitpunkt, alle Datensätze bleiben. Geschenke beim Aufstieg gibt es danach wieder (`levelRewards` mit Zusatz). Lässt sich zurücknehmen.
 - **XP-Bonus:** Nach eingetragener Einnahme gilt 24 Stunden lang **×1,2 auf XP** (nicht auf Münzen). Der Faktor wird in der Erledigung gespeichert (`xp`, `mult`). Anzeige im Banner und an den Quests.
 - **Kleine Schritte:** bis zu 8 je Quest, reine Merkhilfe ohne eigene XP. Ein Haken gilt für den Zeitraum in `doneFor` (Tag, Wochenbeginn oder `once`), bei Dailies und Weeklies ist er danach von selbst wieder offen. Die Quest lässt sich auch ohne alle Schritte abhaken.
 - **Tageswechsel:** Standard Mitternacht, im Profil bis 5 Uhr verschiebbar. Alles Tagesbezogene nutzt `today()`, `weekKey()` und `weekday()`, nie direkt `new Date()`.
@@ -184,6 +187,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v20:** Laden schaltet nach Level frei; Neuanfang bei Level 1 im Profil, umkehrbar.
 - **v19:** Tapeten (6) und Böden (5), neun neue Möbel, der Gefährte wohnt im Zimmer, reagiert aufs Antippen und schläft nachts.
 - **v18:** „Passwort vergessen“ mit Code per E-Mail (Schalter in `config.js`, noch aus); eigene Namen für Gefährten; Abmelden gilt nur noch für dieses Gerät.
 - **v17:** Zimmer mit festem Fenster, Tür (beide in jeder Ansicht zu sehen) und mitdrehenden Dielen; Charakter und Gefährte im Profil, beide mit eigener Beschreibung (auch in der Arena zu sehen).

@@ -509,6 +509,8 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 .gplate.sm { width: 46px; height: 46px; border-width: 2px; }
 .gplate.r-rare { border-color: #3a86ff; } .gplate.r-epic { border-color: #9b5de5; } .gplate.r-legendary { border-color: #f4a100; }
 .shopitem .btn { min-width: 84px; }
+.shopitem.locked .gplate, .shopitem.locked .grow { opacity: .5; }
+.locktag { flex: none; padding: 6px 10px; border: 2px dashed currentColor; border-radius: 12px; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .eqslot { padding: 8px 0; border-bottom: 2px dotted rgba(59, 38, 22, .3); }
 .eqslot:last-of-type { border-bottom: none; }
 .eqhead { display: flex; align-items: center; gap: 10px; }

@@ -412,6 +412,7 @@
     const it = HO.LOOKS[id];
     if (!it) return;
     if (lookOwned(id)) { useLook(id); return; }
+    if (shopLocked(id)) return;
     const { coins } = totals();
     if (coins < it.price) { toast(`Noch ${it.price - coins} 🪙 bis dahin`, 'Du schaffst das!'); return; }
     confirmDialog(`„${it.n}“ für ${it.price} 🪙 kaufen?`, 'Kaufen', () => {
@@ -497,7 +498,7 @@
     const look = LOOK_CATS[houseCat], av = look ? [] : houseAvailable(houseCat);
     const looks = look && Object.values(HO.LOOKS).filter(x => x.kind === houseCat).map(x => {
       const on = lookNow(houseCat) === x.id, own = lookOwned(x.id);
-      return `<button class="stuffbtn${on ? ' on' : ''}" data-action="home-look" data-id="${x.id}" aria-pressed="${on}" aria-label="${esc(x.n)}${own ? '' : `, ${x.price} Münzen`}">${own ? '' : `<span class="count">${x.price} 🪙</span>`}<span class="pic">${ico('look', x.id, 54)}</span><span>${esc(x.n)}</span></button>`;
+      return `<button class="stuffbtn${on ? ' on' : ''}" data-action="home-look" data-id="${x.id}" aria-pressed="${on}" aria-label="${esc(x.n)}${own ? '' : `, ${x.price} Münzen, ab Level ${shopLevel(x.id)}`}">${own ? '' : `<span class="count">${playerLevel() < shopLevel(x.id) ? `ab Lv. ${shopLevel(x.id)}` : `${x.price} 🪙`}</span>`}<span class="pic">${ico('look', x.id, 54)}</span><span>${esc(x.n)}</span></button>`;
     }).join('');
     return html + `<div class="card"><div class="row roombar"><div class="grow small">${sel ? `<b>${esc(houseName(sel))}</b>` : '<span class="muted">Tippe etwas an oder zieh es an seinen Platz.</span>'}</div>
         ${sel ? `${sel.kind === 'furn' ? '<button class="btn small secondary" data-action="home-turn">Drehen</button>' : ''}${sel.kind === 'item' && sel.ref === currentPet() ? '' : '<button class="btn small secondary" data-action="home-store">Wegräumen</button>'}` : ''}
@@ -582,7 +583,7 @@
 
   function buyFurniture(id) {
     const it = HO.FURN[id];
-    if (!it) return;
+    if (!it || shopLocked(id)) return;
     const { coins } = totals();
     if (coins < it.price) { toast(`Noch ${it.price - coins} 🪙 bis dahin`, 'Du schaffst das!'); return; }
     put('furniture', { id: uid(), itemId: id, ts: now(), cost: it.price, source: 'shop' });
@@ -638,9 +639,31 @@
   const selectedPotion = () => { const p = state.settings.potion; return (p && AR && AR.POTIONS[p] && potionCount(p) > 0) ? p : null; };
   const RARITY_LABEL = { common: 'Gewöhnlich', rare: 'Selten', epic: 'Episch', legendary: 'Legendär' };
   const bonusText = (b) => Object.keys(b).map(k => '+' + b[k] + ' ' + AR.STATS.find(s => s.id === k).label).join(' · ');
+  // Ab welchem Level es etwas im Laden gibt. Was hier fehlt, gibt es von Anfang an. Besitz und Funde sind davon unabhängig.
+  const SHOP_LEVEL = {
+    bow: 2, spear: 2, twig: 2, helm: 3, laurel: 3, wizhat: 3, amulet: 3, bracer: 3, horseshoe: 3, sword: 3, crossbow: 4, starwand: 4,
+    cloak: 4, chain: 4, scale: 4, axe: 5, grimoire: 5, crown: 6, moonring: 6, tooth: 6, plate: 7,
+    window: 2, lamp: 2, rug: 3, board: 3, table: 3, mirror: 4, chest: 4, shelf: 5, armchair: 5, bed: 6, desk: 6, aquarium: 7, clock: 8, piano: 9, fireplace: 10,
+    'wall-stripes': 1, 'floor-dark': 2, 'wall-leaves': 3, 'wall-flowers': 4, 'floor-checker': 4, 'floor-stones': 5, 'wall-castle': 6, 'floor-moss': 7, 'wall-stars': 8
+  };
+  const shopLevel = (id) => SHOP_LEVEL[id] || 1;
+  function shopLocked(id) {
+    if (playerLevel() >= shopLevel(id)) return false;
+    toast(`Gibt es ab Level ${shopLevel(id)}`, 'Mit jeder Quest kommst du näher.');
+    return true;
+  }
+  // Freigeschaltetes und Eigenes, dahinter als Vorschau nur, was als Nächstes kommt
+  function shopShelf(items, owned, row) {
+    const lvl = playerLevel(), open = items.filter(it => shopLevel(it.id) <= lvl || owned(it.id)), rest = items.filter(it => !open.includes(it));
+    const next = Math.min(...rest.map(it => shopLevel(it.id))), soon = rest.filter(it => shopLevel(it.id) === next), later = rest.length - soon.length;
+    return open.map(it => row(it, false)).join('') + soon.map(it => row(it, true)).join('') +
+      (later ? `<p class="hint center">${later === 1 ? 'Noch eine Überraschung wartet' : `Noch ${later} Überraschungen warten`} auf dich.</p>` : '');
+  }
+  const lockTag = (id) => `<span class="locktag">ab Level ${shopLevel(id)}</span>`;
+  const shopNews = (lvl) => [...Object.values(AR ? AR.GEAR : {}).map(x => [x.id, x.name]), ...Object.values(HO ? { ...HO.FURN, ...HO.LOOKS } : {}).map(x => [x.id, x.n])].filter(([id]) => shopLevel(id) === lvl).map(x => x[1]);
   function buyGear(id) {
     const it = AR.GEAR[id];
-    if (!it || gearOwned(id)) return;
+    if (!it || gearOwned(id) || shopLocked(id)) return;
     const { coins } = totals();
     if (coins < it.price) { toast(`Noch ${it.price - coins} 🪙 bis dahin`, 'Du schaffst das!'); return; }
     put('gear', { id, itemId: id, ts: now(), cost: it.price, source: 'shop' });
@@ -1025,16 +1048,13 @@
   //  Abgeleitete Werte: Erfahrung, Level, Münzen, Serien
   // -------------------------------------------------------------------
   function totals() {
+    // Nach einem Neuanfang zählt nur, was danach kam. Die älteren Einträge bleiben erhalten.
+    const from = state.settings.freshFrom || 0;
+    const sum = (k, f) => alive(k).reduce((a, x) => a + ((x.ts || 0) >= from ? x[f] || 0 : 0), 0);
     const comps = alive('completions');
-    const xp = comps.reduce((a, c) => a + (c.xp || 0), 0);
-    const earned = comps.reduce((a, c) => a + (c.coins || 0), 0) +
-      alive('achievements').reduce((a, x) => a + (x.bonus || 0), 0) +
-      alive('battles').reduce((a, b) => a + (b.coins || 0), 0);
-    const spent = alive('purchases').reduce((a, p) => a + (p.cost || 0), 0) +
-      alive('meals').reduce((a, m) => a + (m.cost || 0), 0) +
-      alive('gear').reduce((a, g) => a + (g.cost || 0), 0) +
-      alive('potions').reduce((a, p) => a + (p.cost || 0), 0) +
-      alive('furniture').reduce((a, x) => a + (x.cost || 0), 0);
+    const xp = sum('completions', 'xp');
+    const earned = sum('completions', 'coins') + sum('achievements', 'bonus') + sum('battles', 'coins');
+    const spent = ['purchases', 'meals', 'gear', 'potions', 'furniture'].reduce((a, k) => a + sum(k, 'cost'), 0);
     return { xp, coins: Math.max(0, earned - spent), comps };
   }
   // Level 1→2 braucht 75 XP, danach jeweils 25 XP mehr pro Stufe.
@@ -1164,12 +1184,13 @@
     put('completions', c);
     const after = levelInfo(totals().xp).level;
     for (let L = before + 1; L <= after; L++) {
-      const lr = state.levelRewards['L' + L];
+      const lid = 'L' + L + (state.settings.freshFrom ? '-' + state.settings.freshFrom : ''); // nach einem Neuanfang gibt es die Geschenke wieder
+      const lr = state.levelRewards[lid];
       let item = null;
       if (!lr || lr.deleted) {
         item = rollItem(RARITY_WEIGHTS.level);
         const drop = put('drops', { id: uid(), itemId: item.id, ts, reason: 'level' });
-        put('levelRewards', { id: 'L' + L, level: L, dropId: drop.id });
+        put('levelRewards', { id: lid, level: L, dropId: drop.id });
       }
       events.unshift({ kind: 'level', level: L, item });
     }
@@ -1436,24 +1457,25 @@
     let html = `<h2 class="section" style="margin-top:18px">Laden</h2>
       <div class="card row"><span style="font-size:34px;color:var(--gold)">${ico('ui', 'coin', 34) || '🪙'}</span><div class="grow"><b class="coins" style="font-size:24px">${coins}</b><div class="muted small">Münzen – verdient mit Quests, Erfolgen und Siegen</div></div></div>`;
     if (!AR) return html;
+    const byPrice = (o) => Object.values(o).sort((a, b) => shopLevel(a.id) - shopLevel(b.id) || a.price - b.price);
     html += `<h2 class="section">Tränke</h2>` + Object.values(AR.POTIONS).map(p => `<div class="card row shopitem"><div class="gplate">${ico('pot', p.id, 44)}</div>
       <div class="grow"><b>${p.name}</b> <small class="muted">im Besitz: ${potionCount(p.id)}</small><div class="muted small">${p.desc}</div></div>
       <button class="btn small ${coins >= p.price ? '' : 'secondary'}" data-action="buy-potion" data-id="${p.id}">${p.price} ${coin}</button></div>`).join('');
     AR.GEAR_SLOTS.forEach(sl => {
-      html += `<h2 class="section">${sl.title}</h2>` + Object.values(AR.GEAR).filter(it => it.slot === sl.id).sort((a, b) => a.price - b.price).map(it => {
+      html += `<h2 class="section">${sl.title}</h2>` + shopShelf(Object.values(AR.GEAR).filter(it => it.slot === sl.id).sort((a, b) => a.price - b.price), gearOwned, (it, locked) => {
         const own = gearOwned(it.id);
-        return `<div class="card row shopitem"><div class="gplate r-${it.r}">${ico('gear', it.id, 44)}</div>
+        return `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('gear', it.id, 44)}</div>
           <div class="grow"><b>${it.name}</b> <small class="muted">${RARITY_LABEL[it.r]}</small><div class="small">${bonusText(it.bonus)}</div><div class="muted small">${it.desc}</div></div>
-          <button class="btn small ${own || coins < it.price ? 'secondary' : ''}" data-action="buy-gear" data-id="${it.id}" ${own ? 'disabled' : ''}>${own ? 'Im Besitz' : it.price + ' ' + coin}</button></div>`;
-      }).join('');
+          ${locked ? lockTag(it.id) : `<button class="btn small ${own || coins < it.price ? 'secondary' : ''}" data-action="buy-gear" data-id="${it.id}" ${own ? 'disabled' : ''}>${own ? 'Im Besitz' : it.price + ' ' + coin}</button>`}</div>`;
+      });
     });
     if (HO) {
-      html += `<h2 class="section">Möbel</h2>` + Object.values(HO.FURN).map(it => `<div class="card row shopitem"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
+      html += `<h2 class="section">Möbel</h2>` + shopShelf(byPrice(HO.FURN), () => false, (it, locked) => `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
           <div class="grow"><b>${it.n}</b> <small class="muted">im Besitz: ${furnCount(it.id)}</small><div class="muted small">${it.d}</div></div>
-          <button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="buy-furn" data-id="${it.id}">${it.price} ${coin}</button></div>`).join('');
-      html += `<h2 class="section">Tapeten und Böden</h2>` + Object.values(HO.LOOKS).filter(it => it.price).map(it => `<div class="card row shopitem"><div class="gplate r-${it.r}">${ico('look', it.id, 50)}</div>
+          ${locked ? lockTag(it.id) : `<button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="buy-furn" data-id="${it.id}">${it.price} ${coin}</button>`}</div>`);
+      html += `<h2 class="section">Tapeten und Böden</h2>` + shopShelf(byPrice(HO.LOOKS).filter(it => it.price), lookOwned, (it, locked) => `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('look', it.id, 50)}</div>
         <div class="grow"><b>${esc(it.n)}</b><div class="muted small">${esc(it.d)}</div></div>
-        ${lookOwned(it.id) ? '<span class="muted small">gehört dir ✓</span>' : `<button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="home-look" data-id="${it.id}">${it.price} ${coin}</button>`}</div>`).join('');
+        ${locked ? lockTag(it.id) : lookOwned(it.id) ? '<span class="muted small">gehört dir ✓</span>' : `<button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="home-look" data-id="${it.id}">${it.price} ${coin}</button>`}</div>`);
     }
     html += `<details class="card" style="margin-top:18px"><summary>Eigene Belohnungen (optional)</summary>${viewMyRewards()}<button class="btn small secondary" data-action="new-reward">Belohnung anlegen</button></details>`;
     return html;
@@ -1556,6 +1578,11 @@
         <label class="btn secondary small" style="cursor:pointer">⬆️ Sicherung laden<input type="file" id="import-file" accept="application/json,.json" hidden></label>
       </div>
       <p class="hint">Beim Laden einer Sicherung wird nichts überschrieben, sondern zusammengeführt.</p>
+    </div>
+    <h2 class="section">Neu anfangen</h2><div class="card">
+      <p class="small" style="margin-top:0">Du möchtest noch einmal bei Level 1 starten? Deine Quests und alles Gesammelte bleiben.</p>
+      <button class="btn secondary small" data-action="fresh">Neu anfangen</button>
+      ${state.settings.freshFrom ? `<p class="hint">Neu gestartet am ${new Date(state.settings.freshFrom).toLocaleDateString('de-DE')}.</p><button class="linkbtn small" data-action="fresh-undo">Neuanfang zurücknehmen</button>` : ''}
     </div>
     <p class="center muted small">${esc(APP_NAME)} · mit 💜 gebaut</p>`;
     return html;
@@ -1937,7 +1964,8 @@
       confetti();
       html = `<div class="celebrate"><span class="big">🎉</span><h3>Level ${ev.level}!</h3>
         <p>Du bist jetzt <b>${esc(titleFor(ev.level))}</b>.</p>
-        ${ev.item ? `<p style="margin-top:14px">Als Geschenk bekommst du:</p><div style="font-size:44px">${itemIcon(ev.item, 64)}</div><b>${esc(ev.item.n)}</b><div class="rarity r-${ev.item.r}">${RARITY[ev.item.r].label}</div>` : ''}</div>`;
+        ${ev.item ? `<p style="margin-top:14px">Als Geschenk bekommst du:</p><div style="font-size:44px">${itemIcon(ev.item, 64)}</div><b>${esc(ev.item.n)}</b><div class="rarity r-${ev.item.r}">${RARITY[ev.item.r].label}</div>` : ''}
+        ${shopNews(ev.level).length ? `<p class="small" style="margin-top:14px"><b>Neu im Laden:</b> ${shopNews(ev.level).map(esc).join(', ')}</p>` : ''}</div>`;
     } else if (ev.kind === 'item') {
       html = `<div class="celebrate"><p>Du hast etwas gefunden!</p><span class="big">${itemIcon(ev.item, 96)}</span>
         <h3>${esc(ev.item.n)}</h3><div class="rarity r-${ev.item.r}">${RARITY[ev.item.r].label}</div>
@@ -2112,6 +2140,8 @@
       case 'pet-tap': petTap(t); break;
       case 'book': openBook(); break;
       case 'export': exportData(); break;
+      case 'fresh': freshDialog(); break;
+      case 'fresh-undo': freshUndo(); break;
       case 'sync-now': syncNow(); break;
       case 'password': passwordDialog(); break;
       case 'forgot': forgotDialog(); break;
@@ -2159,6 +2189,37 @@
       toast('Anmeldung fehlgeschlagen', error.message === 'Invalid login credentials' ? 'E-Mail oder Passwort stimmt nicht.' : error.message);
     } else toast('Angemeldet ✨');
   });
+
+  // Neuanfang: Level, XP und Münzen zählen ab jetzt neu. Gelöscht wird nichts, deshalb lässt es sich zurücknehmen.
+  function freshDialog() {
+    openModal(`<h3>Neu anfangen?</h3>
+      <p><b>Auf null:</b> Level, XP und Münzen. Verteilte Punkte bekommst du beim Aufsteigen neu.</p>
+      <p><b>Bleibt:</b> Quests, Questbuch, Serie, Erfolge, Fundstücke, Trophäen, Ausrüstung, Möbel, Pflanzen, Namen und Texte.</p>
+      <p class="hint">Im Laden schaltest du alles Weitere nach und nach wieder frei. Du kannst den Neuanfang später im Profil zurücknehmen.</p>
+      <button class="linkbtn small" data-m="save">Vorher eine Sicherung speichern</button>
+      <div class="actions"><button class="btn secondary" data-m="cancel">Abbrechen</button><button class="btn" data-m="ok">Neu anfangen</button></div>`, (el) => {
+      el.querySelector('[data-m=save]').onclick = exportData;
+      el.querySelector('[data-m=cancel]').onclick = closeModal;
+      el.querySelector('[data-m=ok]').onclick = () => {
+        closeModal();
+        const c = charOf(), old = state.settings;
+        setSettings({
+          freshFrom: now(), petAlloc: {}, ...(c ? { char: { ...c, alloc: ZERO() } } : {}),
+          freshBefore: old.freshFrom ? old.freshBefore : { alloc: c ? c.alloc : null, petAlloc: old.petAlloc || {} }
+        });
+        window.scrollTo(0, 0);
+        toast('Willkommen zurück bei Level 1 ✨', 'Viel Freude beim Neuanfang!');
+      };
+    });
+  }
+  function freshUndo() {
+    confirmDialog('Neuanfang zurücknehmen? Dein früheres Level und deine Münzen sind dann wieder da. Was du seitdem geschafft hast, zählt dazu.', 'Zurücknehmen', () => {
+      const c = charOf(), b = state.settings.freshBefore || {};
+      setSettings({ freshFrom: 0, freshBefore: null, petAlloc: b.petAlloc || {}, ...(c && b.alloc ? { char: { ...c, alloc: b.alloc } } : {}) });
+      window.scrollTo(0, 0);
+      toast('Alles wieder da ✓');
+    });
+  }
 
   function exportData() {
     const blob = new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' });
