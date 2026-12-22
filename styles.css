@@ -531,6 +531,7 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 .seed span { display: grid; place-items: center; width: 60px; height: 60px; background: #e8cf9c; border: 3px solid var(--ink); border-radius: 16px; }
 
 /* Beschreibungen */
+.char-name, .fcol b { overflow-wrap: anywhere; }
 .bio { margin: 12px 0 6px; padding: 10px 14px; background: #fbf1d9; border-left: 4px solid #e0a93b; border-radius: 4px 12px 12px 4px; font-size: 14px; font-style: italic; white-space: pre-line; overflow-wrap: anywhere; }
 .charcard > .linkbtn { margin-top: 10px; }
 

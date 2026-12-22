@@ -21,6 +21,8 @@ Die App läuft im Browser auf iPhone, iPad, Android und PC, auch offline. Du bra
 
 - Teilt ihr euch ein Gerät? Dann meldet euch ab, bevor jemand anderes die App benutzt. Jedes Konto hat seine eigenen Einträge, sie werden nicht vermischt. Sie bleiben aber auf dem Gerät gespeichert, auch nach dem Abmelden.
 - Deine Einträge liegen auf deinem Gerät und, wenn du angemeldet bist, in der Datenbank (Supabase). Wer die Datenbank verwaltet, kann sie dort technisch einsehen.
+- **Passwort vergessen?** Unter dem Anmeldeformular gibt es dafür einen Knopf. Deine Einträge gehen dabei nicht verloren.
+- „Abmelden“ gilt nur für das Gerät, auf dem du es antippst.
 - Unter Profil → „Sicherung speichern“ kannst du deine Daten jederzeit als Datei sichern.
 
 ## Für Verwaltende: Neue Person einladen
@@ -35,10 +37,27 @@ Eine Registrierung in der App gibt es absichtlich nicht. Konten werden von Hand 
 
 **Hinweise**
 
-- „Send invitation“ und „Send password recovery“ funktionieren mit dieser App nicht, weil es keine Seite zum Festlegen des Passworts gibt.
+- „Send invitation“ funktioniert mit dieser App nicht, weil es keine Seite zum Festlegen des ersten Passworts gibt. Für vergessene Passwörter siehe unten.
 - Ein Konto nicht löschen, nur weil das Passwort vergessen wurde: Dabei können die gespeicherten Daten verloren gehen.
 - Kostenlose Supabase-Projekte können nach längerer Zeit ohne Zugriffe pausiert werden. Im Dashboard lassen sie sich wieder starten.
 - Dieses Repository ist öffentlich. Hier gehören keine Namen, E-Mail-Adressen oder Passwörter hinein.
+
+## Für Verwaltende: „Passwort vergessen“ einschalten
+
+Ohne eigenen Mailversand schickt Supabase E-Mails nur an Mitglieder des Supabase-Teams und höchstens 2 pro Stunde. Deshalb ist die Funktion zunächst aus, und die App verweist auf die einladende Person.
+
+1. Bei einem Mailanbieter mit SMTP ein Konto anlegen und dort die Absenderadresse bestätigen. Man bekommt Server, Port, Benutzername und Passwort.
+2. In Supabase unter **Authentication → Emails → SMTP Settings** „Custom SMTP“ einschalten und die Werte eintragen. **Das SMTP-Passwort gehört nur dorthin, niemals in dieses Repository.**
+3. Unter **Authentication → Emails → Templates → Reset password** Betreff und Text ersetzen. Wichtig ist `{{ .Token }}`, das ist der Code:
+
+   ```html
+   <h2>Neues Passwort für dein Questbuch</h2>
+   <p>Dein Code: <strong>{{ .Token }}</strong></p>
+   <p>Gib ihn in der App ein. Du hast nichts angefordert? Dann ignoriere diese E-Mail einfach.</p>
+   ```
+
+4. In `config.js` `passwordReset: true` setzen, in `sw.js` die Versionsnummer um 1 erhöhen und beides hochladen.
+5. Mit dem eigenen Konto ausprobieren: abmelden, „Passwort vergessen?“, Code eingeben.
 
 ## Für alle, die am Code arbeiten
 

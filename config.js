@@ -7,5 +7,8 @@
 window.QUEST_CONFIG = {
   supabaseUrl: 'https://qxhzuemduolfjvecxhed.supabase.co',
   supabaseAnonKey: 'sb_publishable_yHq_ZntUGoLUovWikXOZjA_yK5AxRyQ',
-  appName: 'Questbuch'
+  appName: 'Questbuch',
+  // „Passwort vergessen“ per E-Mail-Code. Erst auf true stellen, wenn in Supabase
+  // ein eigener Mailversand eingerichtet ist (Anleitung im README).
+  passwordReset: false
 };

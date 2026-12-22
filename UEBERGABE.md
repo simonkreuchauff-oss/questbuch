@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v17`.*
+*Stand: Version `questbuch-v18`.*
 
 ## 1. Worum es geht
 
@@ -38,7 +38,7 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 | `arena.js` | reine Kampf- und Charakterlogik ohne Oberfläche (`window.QB_ARENA`) |
 | `house.js` | Pflanzen, Möbel und das isometrische Zimmer: Logik und Zeichnen (`window.QB_HOUSE`) |
 | `icons.js` | alle gezeichneten SVG-Icons (`window.qbIcon`, `qbAvatar`, `qbMon`) und die Monsterbilder-Anbindung |
-| `config.js` | `window.QUEST_CONFIG = { supabaseUrl, supabaseAnonKey, appName }` (nur öffentlicher Key) |
+| `config.js` | `window.QUEST_CONFIG = { supabaseUrl, supabaseAnonKey, appName, passwordReset }` (nur öffentlicher Key) |
 | `sw.js` | Offline-Speicher. **Bei Änderungen `CACHE` hochzählen und neue Dateien in `ASSETS` eintragen** |
 | `manifest.webmanifest`, `icons/` | Installation als App |
 | `fonts/` | selbst gehostete Schriften |
@@ -87,7 +87,8 @@ state = {
               petImg: { [petId]: Data-URL, JPEG 160 px }, equip: { weapon, head, chest, trinket },
               potion (gewählter Trank), arenaSince (Zeitstempel),
               drinksEnabled (Standard an), bookFrom (Einträge davor zeigt das Questbuch nicht),
-              charBio (eigener Text, höchstens 400 Zeichen), petBio: { [petId]: Text } },
+              charBio (eigener Text, höchstens 400 Zeichen), petBio: { [petId]: Text },
+              petNames: { [petId]: eigener Name, höchstens 24 Zeichen } },
   quests (optional steps: [{ id, text, doneFor }]), completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
   meals:   { [YYYY-MM-DD-slot]: { date, slot: breakfast|lunch|dinner, ts, paid?, cost? } },
   meds:    { [id]: { ts } },
@@ -104,7 +105,9 @@ state = {
 
 **Immer berechnet, nie gespeichert:** XP, Level, Münzen (Einnahmen minus Ausgaben aus Käufen, bezahlten Mahlzeiten, Ausrüstung, Tränken und Möbeln), Serien, Kampfmarken.
 
-**Trennung der Konten auf einem Gerät:** Jedes Konto hat lokal einen eigenen Schlüssel (`questbuch.state.v1.<Konto-ID>`), Einträge ohne Konto liegen unter `questbuch.state.v1`. `questbuch.owner` merkt sich, wessen Zustand gerade angezeigt wird. Synchronisiert wird nur, wenn das zum angemeldeten Konto passt. Einträge ohne Konto werden erst nach Rückfrage übernommen. Beim Abmelden bleiben die Einträge auf dem Gerät gespeichert, werden aber nicht mehr angezeigt.
+**Trennung der Konten auf einem Gerät:** Jedes Konto hat lokal einen eigenen Schlüssel (`questbuch.state.v1.<Konto-ID>`), Einträge ohne Konto liegen unter `questbuch.state.v1`. `questbuch.owner` merkt sich, wessen Zustand gerade angezeigt wird. Synchronisiert wird nur, wenn das zum angemeldeten Konto passt. Einträge ohne Konto werden erst nach Rückfrage übernommen. Beim Abmelden bleiben die Einträge auf dem Gerät gespeichert, werden aber nicht mehr angezeigt. Abgemeldet wird nur dieses Gerät (`scope: 'local'`).
+
+**Passwort vergessen:** Mit `passwordReset: true` in `config.js` schickt die App einen Code per E-Mail (`resetPasswordForEmail`). Ein zweiter, nicht gespeicherter Client prüft ihn (`verifyOtp`) und setzt das Passwort, danach folgt die normale Anmeldung samt Zuordnung des Kontos. Voraussetzung ist ein eigener Mailversand in Supabase, siehe README. Bei `false` zeigt die App nur einen Hinweis, an wen man sich wendet.
 
 ## 5. Spielregeln (aktueller Stand)
 
@@ -177,6 +180,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v18:** „Passwort vergessen“ mit Code per E-Mail (Schalter in `config.js`, noch aus); eigene Namen für Gefährten; Abmelden gilt nur noch für dieses Gerät.
 - **v17:** Zimmer mit festem Fenster, Tür (beide in jeder Ansicht zu sehen) und mitdrehenden Dielen; Charakter und Gefährte im Profil, beide mit eigener Beschreibung (auch in der Arena zu sehen).
 - **v16:** Trinken gießt Pflanzen (5 Sorten, 5 Schritte), isometrisches, drehbares Zuhause zum Einrichten mit 10 Möbeln, Questbuch statt Verlauf im Profil.
 - **v15:** Arena mit Stufen: 3 zufällige Gegner je Stufe 1–5 und Troll als Boss (stärker als bisher). 12 neue Ausrüstungsteile, 10 neue Fundstücke, 16 Trophäen mit eigenem Reiter in der Sammlung.

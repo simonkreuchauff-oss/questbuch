@@ -413,7 +413,7 @@
     return out;
   }
   const houseName = (r) => r.kind === 'furn' ? HO.FURN[r.ref].n : r.kind === 'tro' ? AR.TROPHIES[r.ref].n
-    : r.kind === 'plant' ? HO.PLANTS[state.plants[r.ref].kind].n : ITEM_BY_ID[r.ref].n;
+    : r.kind === 'plant' ? HO.PLANTS[state.plants[r.ref].kind].n : PETS.includes(r.ref) ? petName(r.ref) : ITEM_BY_ID[r.ref].n;
   // Was im Zimmer steht. Sachen, die es nicht mehr gibt (z. B. nach „Rückgängig“), werden übersprungen.
   function housePlaced() {
     const own = {}, all = alive('house');
@@ -598,7 +598,9 @@
   }
   const ownedPets = () => PETS.filter(id => id === 'fox' || alive('drops').some(d => d.itemId === id));
   const currentPet = () => ownedPets().includes(state.settings.pet) ? state.settings.pet : 'fox';
-  const petName = (id) => ITEM_BY_ID[id] ? ITEM_BY_ID[id].n : 'Begleiter';
+  const PET_NAME_MAX = 24;
+  const petOwnName = (id) => String((state.settings.petNames || {})[id] || '');
+  const petName = (id) => petOwnName(id) || (ITEM_BY_ID[id] ? ITEM_BY_ID[id].n : 'Begleiter');
   const petAllocOf = (id) => ({ ...ZERO(), ...((state.settings.petAlloc || {})[id] || {}) });
   const petPointsLeft = (id) => Math.max(0, (playerLevel() - 1) * AR.PET_POINTS_PER_LEVEL - sumOf(petAllocOf(id)));
   const petImg = (id) => safeImg((state.settings.petImg || {})[id]);
@@ -622,20 +624,22 @@
   const bioOf = (pid) => String((pid ? (state.settings.petBio || {})[pid] : state.settings.charBio) || '');
   const bioText = (pid) => bioOf(pid) ? `<div class="bio">${esc(bioOf(pid))}</div>` : '';
   function bioDialog(pid) {
-    openModal(`<h3>${pid ? 'Über ' + esc(petName(pid)) : 'Über meinen Charakter'}</h3>
+    openModal(`<h3>${pid ? 'Mein Gefährte' : 'Über meinen Charakter'}</h3>
+      ${pid ? `<label class="field"><span class="lbl">Name</span><input type="text" id="pet-name" maxlength="${PET_NAME_MAX}" value="${esc(petOwnName(pid))}" placeholder="${esc(ITEM_BY_ID[pid].n)}" autocomplete="off"></label><span class="lbl">Über deinen Gefährten</span>` : ''}
       <textarea id="bio" rows="6" maxlength="${BIO_MAX}" aria-label="Beschreibung" placeholder="${pid ? 'Woher kennt ihr euch? Was mag dein Gefährte am liebsten?' : 'Woher kommst du? Was macht dich aus? Wovon träumst du?'}">${esc(bioOf(pid))}</textarea>
       <div class="actions"><button class="btn secondary" data-m="cancel">Abbrechen</button><button class="btn" data-m="ok">Speichern</button></div>`, (el) => {
       el.querySelector('[data-m=cancel]').onclick = closeModal;
       el.querySelector('[data-m=ok]').onclick = () => {
         const text = el.querySelector('#bio').value.trim().slice(0, BIO_MAX);
+        const name = pid ? el.querySelector('#pet-name').value.trim().slice(0, PET_NAME_MAX) : '';
         closeModal();
-        setSettings(pid ? { petBio: { ...(state.settings.petBio || {}), [pid]: text } } : { charBio: text });
+        setSettings(pid ? { petBio: { ...(state.settings.petBio || {}), [pid]: text }, petNames: { ...(state.settings.petNames || {}), [pid]: name } } : { charBio: text });
       };
     });
   }
   function aboutCards() {
     const c = charOf(), lvl = playerLevel(), pid = currentPet(), pt = AR && AR.PET_TYPES[pid], img = safeImg(state.settings.charImg);
-    const edit = (id) => `<button class="linkbtn small" data-action="bio" data-id="${id}">${bioOf(id) ? 'Text ändern' : 'Etwas darüber schreiben'}</button>`;
+    const edit = (id) => `<button class="linkbtn small" data-action="bio" data-id="${id}">${id ? 'Name und Text ändern' : bioOf(id) ? 'Text ändern' : 'Etwas darüber schreiben'}</button>`;
     return `<h2 class="section">Mein Charakter</h2><div class="card charcard"><div class="char-top">
         <div class="portrait ${c ? 'cls-' + c.cls : ''}">${img ? `<img src="${img}" alt="">` : avatarIcon(state.settings.avatar || '🧙‍♀️', 72)}</div>
         <div class="grow"><div class="char-name">${esc(state.settings.name || 'Abenteurerin')}</div>
@@ -1465,6 +1469,7 @@
         <label class="field"><span class="lbl">E-Mail</span><input type="email" name="email" autocomplete="username" required></label>
         <label class="field"><span class="lbl">Passwort</span><input type="password" name="password" autocomplete="current-password" required></label>
         <button class="btn block" type="submit">Anmelden</button>
+        <button class="linkbtn small" type="button" data-action="forgot" style="margin-top:12px">Passwort vergessen?</button>
         <p class="hint">Gibt es auf diesem Gerät schon Einträge ohne Konto, fragt die App, ob sie zu dir gehören.</p>
       </form>`;
     } else {
@@ -1644,6 +1649,107 @@
           if (form.isConnected) closeModal();
           toast('Passwort geändert ✓', 'Auf anderen Geräten meldest du dich eventuell neu an.');
         } catch (err) { console.warn(err); say(passwordError(err)); }
+      };
+    });
+  }
+
+  async function signIn(email, password) {
+    lsSet(LOGIN_KEY, '1');
+    const { error } = await sync.client.auth.signInWithPassword({ email, password });
+    if (error) lsSet(LOGIN_KEY, '');
+    return error;
+  }
+
+  // Passwort vergessen: Code aus der E-Mail eintippen und ein neues Passwort festlegen.
+  // Ein Code statt eines Links, weil Links nicht in der installierten App aufgehen.
+  // Ein eigener Client prüft den Code. So wird das Gerät erst ganz am Ende normal angemeldet.
+  function resetError(err) {
+    if (err.code === 'otp_expired') return 'Der Code stimmt nicht oder ist abgelaufen. Du kannst dir einen neuen schicken lassen.';
+    if (err.code === 'over_email_send_rate_limit') return 'Gerade wurden schon Codes verschickt. Warte bitte kurz und probier es dann noch einmal.';
+    if (err.code === 'email_address_not_authorized') return 'An diese Adresse kann noch nichts verschickt werden. Melde dich bei der Person, die dich eingeladen hat.';
+    if (err.code === 'same_password') return 'Das ist schon dein Passwort. Du kannst dich einfach damit anmelden.';
+    return passwordError(err);
+  }
+  function forgotDialog() {
+    const field = document.querySelector('#login-form [name=email]');
+    if (!CFG.passwordReset) {
+      openModal(`<h3>Passwort vergessen?</h3>
+        <p>Kein Problem, deine Einträge sind noch da. Melde dich bei der Person, die dich eingeladen hat. Sie kann dir ein neues Startpasswort geben.</p>
+        <div class="actions"><button class="btn" data-m="ok">Alles klar</button></div>`, (el) => { el.querySelector('[data-m=ok]').onclick = closeModal; });
+      return;
+    }
+    openModal(`<h3>Passwort vergessen?</h3>
+      <form id="forgot-form">
+        <p class="small">Du bekommst einen Code per E-Mail. Damit legst du ein neues Passwort fest.</p>
+        <label class="field"><span class="lbl">E-Mail</span><input type="email" name="email" value="${esc(field ? field.value.trim() : '')}" autocomplete="username" required></label>
+        <p class="hint" role="status" data-m="msg"></p>
+        <div class="actions">
+          <button class="btn secondary" type="button" data-m="cancel">Abbrechen</button>
+          <button class="btn" type="submit">Code schicken</button>
+        </div>
+        <button class="linkbtn small" type="button" data-m="have" style="margin-top:12px">Ich habe schon einen Code</button>
+      </form>`, (el) => {
+      const form = el.querySelector('form'), btn = form.querySelector('button[type=submit]');
+      el.querySelector('[data-m=cancel]').onclick = closeModal;
+      el.querySelector('[data-m=have]').onclick = () => { if (form.reportValidity()) resetDialog(form.email.value.trim(), false); };
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const email = form.email.value.trim();
+        btn.disabled = true; btn.textContent = 'Schicke …';
+        let error;
+        try { ({ error } = await sync.client.auth.resetPasswordForEmail(email)); } catch (err) { error = err; }
+        if (!form.isConnected) return;
+        if (!error) return resetDialog(email, true);
+        console.warn(error);
+        form.querySelector('[data-m=msg]').textContent = resetError(error);
+        btn.disabled = false; btn.textContent = 'Code schicken';
+      };
+    });
+  }
+  function resetDialog(email, sent) {
+    const helper = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'questbuch-reset' }
+    });
+    let verified = false; // der Code gilt nur einmal
+    openModal(`<h3>Neues Passwort</h3>
+      <form id="reset-form">
+        <p class="small">${sent ? `Gibt es ein Konto für <b>${esc(email)}</b>, ist der Code gleich da. Schau auch im Spam-Ordner nach.` : `Für <b>${esc(email)}</b>`}</p>
+        <input type="email" name="email" value="${esc(email)}" autocomplete="username" readonly hidden>
+        <label class="field"><span class="lbl">Code aus der E-Mail</span><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="14" required></label>
+        <label class="field"><span class="lbl">Neues Passwort</span><input type="password" name="new1" autocomplete="new-password" minlength="${PW_MIN}" required></label>
+        <label class="field"><span class="lbl">Neues Passwort wiederholen</span><input type="password" name="new2" autocomplete="new-password" minlength="${PW_MIN}" required></label>
+        <p class="hint" role="status" data-m="msg">Mindestens ${PW_MIN} Zeichen. Am besten eines, das du nur hier benutzt.</p>
+        <div class="actions">
+          <button class="btn secondary" type="button" data-m="cancel">Abbrechen</button>
+          <button class="btn" type="submit">Speichern</button>
+        </div>
+        <button class="linkbtn small" type="button" data-m="again" style="margin-top:12px">Neuen Code anfordern</button>
+      </form>`, (el) => {
+      const form = el.querySelector('form'), btn = form.querySelector('button[type=submit]');
+      const say = (text) => { form.querySelector('[data-m=msg]').textContent = text; btn.disabled = false; btn.textContent = 'Speichern'; };
+      el.querySelector('[data-m=cancel]').onclick = closeModal;
+      el.querySelector('[data-m=again]').onclick = () => { closeModal(); forgotDialog(); };
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const token = form.code.value.replace(/\D/g, ''), password = form.new1.value;
+        if (token.length < 6) return say('Der Code besteht aus mindestens 6 Ziffern.');
+        if (password.length < PW_MIN) return say(`Das neue Passwort braucht mindestens ${PW_MIN} Zeichen.`);
+        if (password !== form.new2.value) return say('Die beiden neuen Passwörter sind noch nicht gleich.');
+        btn.disabled = true; btn.textContent = 'Speichere …';
+        try {
+          if (!verified) {
+            const { error } = await helper.auth.verifyOtp({ email, token, type: 'recovery' });
+            if (error) return say(resetError(error));
+            verified = true;
+            form.code.readOnly = true;
+          }
+          const { error } = await helper.auth.updateUser({ password });
+          if (error) return say(resetError(error));
+        } catch (err) { console.warn(err); return say(resetError(err)); }
+        if (form.isConnected) closeModal();
+        let failed;
+        try { failed = await signIn(email, password); } catch (err) { failed = err; }
+        toast('Passwort geändert ✓', failed ? 'Melde dich jetzt mit dem neuen Passwort an.' : 'Du bist angemeldet.');
       };
     });
   }
@@ -1943,7 +2049,8 @@
       case 'export': exportData(); break;
       case 'sync-now': syncNow(); break;
       case 'password': passwordDialog(); break;
-      case 'logout': confirmDialog('Abmelden? Deine Einträge sind nach dem nächsten Anmelden wieder da.', 'Abmelden', logout); break;
+      case 'forgot': forgotDialog(); break;
+      case 'logout': confirmDialog('Auf diesem Gerät abmelden? Deine Einträge sind nach dem nächsten Anmelden wieder da.', 'Abmelden', logout); break;
     }
   });
 
@@ -1981,12 +2088,8 @@
     const fd = new FormData(e.target);
     const btn = e.target.querySelector('button[type=submit]');
     btn.disabled = true; btn.textContent = 'Melde an …';
-    lsSet(LOGIN_KEY, '1');
-    const { error } = await sync.client.auth.signInWithPassword({
-      email: String(fd.get('email')).trim(), password: String(fd.get('password'))
-    });
+    const error = await signIn(String(fd.get('email')).trim(), String(fd.get('password')));
     if (error) {
-      lsSet(LOGIN_KEY, '');
       btn.disabled = false; btn.textContent = 'Anmelden';
       toast('Anmeldung fehlgeschlagen', error.message === 'Invalid login credentials' ? 'E-Mail oder Passwort stimmt nicht.' : error.message);
     } else toast('Angemeldet ✨');
@@ -2120,7 +2223,7 @@
     });
   }
   async function logout() {
-    const { error } = await sync.client.auth.signOut();
+    const { error } = await sync.client.auth.signOut({ scope: 'local' }); // andere Geräte bleiben angemeldet
     if (error && sync.session) { toast('Abmelden hat nicht geklappt', 'Bist du online? Versuch es gleich noch einmal.'); return; }
     switchOwner('');
     toast('Abgemeldet');
