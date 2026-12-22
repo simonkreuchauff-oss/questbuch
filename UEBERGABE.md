@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v30`.*
+*Stand: Version `questbuch-v31`.*
 
 ## 1. Worum es geht
 
@@ -196,6 +196,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v31:** Sammlung: „Zuhause“ steht jetzt rechts hinter Erfolge, Inventar und Trophäen (öffnet weiter als Erstes).
 - **v30:** Charakter gestalten (`charmaker.js`): eigene Ganzkörper-Figur mit Hautton, 7 Ausdrücken, Bart, Brille, 8 Frisuren in 13 Haarfarben, Oberteil, Unterteil, Jacke, Kopf, Hals, Schuhen (Kleidung in 14 Farben) und einem Gegenstand in der Hand. Aussehen in `settings.look`, aktiv mit `settings.avatar = 'look'` (Brustbild in Kopfzeile, Profil, Arena). Seite über Profil → „Charakter gestalten“ (Würfeln, alles sofort gespeichert). Freischalten: Grundset frei; Laden-Teile („Kleiderschrank“, mit Level) liegen in `gear` als `w-slot-teil` und kommen auch als Fund nach Quests (`WEAR_SHARE`, `c.wearId`, Rückgängig entfernt sie); Arena-Teile (Kettenhemd, Helm, Schwert …) mit der passenden Ausrüstung im Besitz; Jahreszeit-Teile mit 10/25/50 erledigten Quests in der Jahreszeit (über alle Jahre gezählt, bleiben für immer). Die Figur steht im Zimmer oder Garten (`home-me`, `kind: 'me'`, verschiebbar, nicht auf Möbeln) und liegt nachts im Bett, wenn eins da ist (nur der Kopf auf dem Kissen, `sleeper()` in `house.js`).
 - **v29:** Ausrüstung für den Gefährten (`petgear.js`): neun Teile in drei Plätzen (Halsband, Umhang, Kopfschmuck), Bonuswerte über `derivePet(…, bonus)`, angelegt je Tier in `settings.petEquip[tier][slot]`. Im Laden unter „Für den Gefährten“, als Beute auf allen Arena-Stufen. Sichtbar am Bild im Zimmer, Garten, Profil und in der Arena (`qbPetDress` → `back` hinter, `front` vor dem Tier; Ankerpunkte je Tierart in `ANCHOR`).
 - **v28:** Garten als zweites Feld neben dem Zimmer (`garden.js`): Wiese mit Zaun, Hecke und Bäumen; neun Gartensachen (Trittsteine, Pilzkreis, Blumenbeet, Vogeltränke, Gartenlaterne, Gartenbank, Seerosenteich, Apfelbaum, Brunnen) als `furn` mit `garden: 1`, im Laden unter „Garten“ und als Fund nach Quests. Einträge im Garten haben `house.area = 'garden'`. Pflanzen, Fundstücke, Trophäen und der Gefährte lassen sich mit „In den Garten“ / „Ins Zimmer“ umziehen. Im Garten gibt es kein Aufhängen und keine Wandsachen. Flache Stücke (Teppich, Teich, Trittsteine) über `flat` in den Zeichendaten. `qbAddRaw` in `icons.js` nimmt Zeichnungen aus anderen Dateien auf.

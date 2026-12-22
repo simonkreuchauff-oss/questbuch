@@ -1959,10 +1959,10 @@
     const found = Object.keys(counts).length;
     const tro = trophyCounts();
     let html = `<div class="chips" style="margin-top:18px">
-      <button class="chipbtn ${collectionView === 'home' ? 'active' : ''}" data-action="cview" data-v="home">🏡 Zuhause</button>
       <button class="chipbtn ${collectionView === 'ach' ? 'active' : ''}" data-action="cview" data-v="ach">🏆 Erfolge ${unlocked}/${ACHIEVEMENTS.length}</button>
       <button class="chipbtn ${collectionView === 'items' ? 'active' : ''}" data-action="cview" data-v="items">🎒 Inventar ${found}/${ITEMS.length}</button>
       ${AR ? `<button class="chipbtn ${collectionView === 'tro' ? 'active' : ''}" data-action="cview" data-v="tro">🏅 Trophäen ${Object.keys(tro).length}/${Object.keys(AR.TROPHIES).length}</button>` : ''}
+      <button class="chipbtn ${collectionView === 'home' ? 'active' : ''}" data-action="cview" data-v="home">🏡 Zuhause</button>
     </div><div style="height:12px"></div>`;
     if (collectionView === 'home') return html + viewHome();
     if (collectionView === 'ach') {
