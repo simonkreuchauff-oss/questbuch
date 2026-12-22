@@ -71,6 +71,10 @@
     { id: 'clover',    e: '🍀', n: 'Kleeblatt',           r: 'common', d: 'Vier Blätter, ein bisschen Glück.' },
     { id: 'scroll',    e: '📜', n: 'Alte Schriftrolle',   r: 'common', d: 'Darauf steht: „Du machst das gut.“' },
     { id: 'cookie',    e: '🍪', n: 'Abenteuerkeks',       r: 'common', d: 'Proviant für unterwegs.' },
+    { id: 'button',    e: '🔴', n: 'Verlorener Knopf',    r: 'common', d: 'Irgendwo fehlt er. Hier ist er willkommen.' },
+    { id: 'pinecone',  e: '🌲', n: 'Kiefernzapfen',       r: 'common', d: 'Riecht nach Wald und tiefem Durchatmen.' },
+    { id: 'marble',    e: '🔵', n: 'Bunte Murmel',        r: 'common', d: 'Eine kleine Welt zum Festhalten.' },
+    { id: 'sock',      e: '🧦', n: 'Einzelne Socke',      r: 'common', d: 'Die andere macht gerade Pause. Darf sie auch.' },
     { id: 'crystal',   e: '💎', n: 'Klarer Kristall',     r: 'rare',   d: 'Bringt Klarheit in trübe Gedanken.' },
     { id: 'compass',   e: '🧭', n: 'Kompass',             r: 'rare',   d: 'Zeigt nicht nach Norden, sondern zu dir.' },
     { id: 'orb',       e: '🔮', n: 'Kristallkugel',       r: 'rare',   d: 'Die Zukunft? Ein Tag nach dem anderen.' },
@@ -79,14 +83,20 @@
     { id: 'plant',     e: '🪴', n: 'Kleine Pflanze',      r: 'rare',   d: 'Wächst mit jeder erledigten Quest.' },
     { id: 'chime',     e: '🎐', n: 'Windspiel',           r: 'rare',   d: 'Klingt nach Sommer und offenen Fenstern.' },
     { id: 'shield',    e: '🛡️', n: 'Holzschild',          r: 'rare',   d: 'Schützt vor zu strengen Gedanken.' },
+    { id: 'bottle',    e: '🍾', n: 'Flaschenpost',        r: 'rare',   d: 'Eine Nachricht für dich: „Schön, dass du da bist.“' },
+    { id: 'hourglass', e: '⏳', n: 'Sanduhr',             r: 'rare',   d: 'Du hast mehr Zeit, als es sich anfühlt.' },
+    { id: 'snowglobe', e: '🔮', n: 'Schneekugel',         r: 'rare',   d: 'Schütteln, zuschauen, zur Ruhe kommen.' },
     { id: 'owl',       e: '🦉', n: 'Eulenfreundin',       r: 'epic',   d: 'Eine weise Begleiterin auf deiner Reise.' },
     { id: 'rainbow',   e: '🌈', n: 'Regenbogen\u00ADsplitter',  r: 'epic',   d: 'Nach jedem Regen kommt etwas Buntes.' },
     { id: 'book',      e: '📖', n: 'Buch der Weisheit',   r: 'epic',   d: 'Jede Seite: ein Tag, den du gemeistert hast.' },
     { id: 'lantern',   e: '🏮', n: 'Laterne',             r: 'epic',   d: 'Leuchtet den Weg, auch wenn er neblig ist.' },
     { id: 'fox',       e: '🐱', n: 'Katzengefährte',       r: 'epic',   d: 'Schlau, treu und immer an deiner Seite.' },
+    { id: 'butterfly', e: '🦋', n: 'Schmetterling',       r: 'epic',   d: 'Veränderung darf langsam gehen.' },
+    { id: 'telescope', e: '🔭', n: 'Fernrohr',            r: 'epic',   d: 'Manchmal hilft ein Blick in die Ferne.' },
     { id: 'dragon',    e: '🐉', n: 'Kleiner Drache',      r: 'legendary', d: 'Mutig wie du. Wächst mit dir.' },
     { id: 'phoenix',   e: '🔥', n: 'Phönixfeder',         r: 'legendary', d: 'Steht für Neuanfänge – immer wieder.' },
     { id: 'stardust',  e: '⭐', n: 'Sternenstaub',        r: 'legendary', d: 'Ein Stück Himmel für die Hosentasche.' },
+    { id: 'aurora',    e: '🌌', n: 'Polarlicht im Glas',  r: 'legendary', d: 'Selbst die längste Nacht hat Farben.' },
     { id: 'unicorn',   e: '🦄', n: 'Einhorn',             r: 'legendary', d: 'Selten, besonders – und echt.' }
   ];
   const ITEM_BY_ID = Object.fromEntries(ITEMS.map(i => [i.id, i]));
@@ -505,38 +515,39 @@
         </div>
       </div>
       <h2 class="section">Gegner</h2>
-      ${Object.values(AR.MONSTERS).map(m => `<div class="card"><div class="row">
-        <div class="mon-ico">${window.qbMon ? window.qbMon(m.id, 64) : ''}</div>
-        <div class="grow"><b>${m.name}</b> <small class="muted">Empfohlen ab Level ${m.level}</small>
-          <div class="muted small">${m.desc}</div><div class="muted small">${m.hp} HP · Rüstung ${m.ac} · ${m.dmg[0]}–${m.dmg[1]} Schaden</div></div>
-        <button class="btn small" data-action="fight" data-mon="${m.id}" ${tokens ? '' : 'disabled'}>Kämpfen</button></div></div>`).join('')}
+      <p class="stage-hint">Wähle eine Stufe. Wer dir dort begegnet, entscheidet der Zufall.</p>
+      ${AR.STAGES.map(s => { const ms = s.mons.map(id => AR.MONSTERS[id]); return `<div class="card stage">
+        <div class="row"><div class="grow"><b>${s.name}: ${s.title}</b><div class="muted small">Empfohlen ab Level ${s.id} · ${ms[0].coins} Münzen pro Sieg</div></div>
+          <button class="btn small" data-action="fight" data-stage="${s.id}" aria-label="${s.name} kämpfen" ${tokens ? '' : 'disabled'}>Kämpfen</button></div>
+        <div class="stage-mons">${ms.map(m => `<div class="stage-mon"><div class="mon-ico">${window.qbMon ? window.qbMon(m.id, 64) : ''}</div><b>${m.name}</b><span class="muted">${m.desc}</span></div>`).join('')}</div></div>`; }).join('')}
       <p class="hint center">Jede erledigte Quest gibt eine Kampfmarke, jeder Kampf kostet eine. ${tokens ? '' : 'Erledige eine Quest, dann geht es weiter. '}Verlieren kostet nichts.</p>`;
   }
 
-  function startFight(monId) {
-    const c = charOf(), mon = AR && AR.MONSTERS[monId];
-    if (!c || !mon) return;
+  function startFight(stageId) {
+    const c = charOf(), stage = AR && AR.STAGES.find(s => s.id === +stageId);
+    if (!c || !stage) return;
     if (fightTokens() <= 0) { toast('Erledige erst eine Quest', 'Jede erledigte Quest gibt eine Kampfmarke.'); return; }
+    const monId = pick(stage.mons), mon = AR.MONSTERS[monId];
     const pot = selectedPotion();
     const ps = playerStats(pot ? AR.POTIONS[pot].buff : null), pst = petStats();
     const seed = Math.floor(Math.random() * 2147483647);
     const r = AR.simulate(ps, mon, seed, pst);
-    let coins = r.win ? mon.coins : 0, loot = null;
+    let coins = r.win ? mon.coins : 0, loot = null, trophy = false;
     if (pot) {
       const rec = alive('potions').filter(p => p.potionId === pot && !p.usedTs).sort((a, b) => a.ts - b.ts)[0];
       if (rec) put('potions', { ...rec, usedTs: now() });
     }
     if (r.win) {
-      const d = AR.DROPS[monId];
-      if (d && Math.random() < d.chance) {
-        const gid = pick(d.pool), it = AR.GEAR[gid];
+      trophy = Math.random() < AR.TROPHY_CHANCE;
+      if (Math.random() < stage.chance) {
+        const gid = pick(stage.pool), it = AR.GEAR[gid];
         if (gearOwned(gid)) { const extra = Math.round(it.price * 0.3); coins += extra; loot = { name: it.name, dup: true, extra }; }
         else { put('gear', { id: gid, itemId: gid, ts: now(), cost: 0, source: 'drop' }); loot = { name: it.name, dup: false }; }
       }
     }
-    put('battles', { id: uid(), ts: now(), mon: monId, win: r.win, coins, seed, ...(pot ? { potion: pot } : {}), ...(loot ? { loot: loot.name } : {}) });
+    put('battles', { id: uid(), ts: now(), mon: monId, win: r.win, coins, seed, ...(pot ? { potion: pot } : {}), ...(loot ? { loot: loot.name } : {}), ...(trophy ? { trophy: true } : {}) });
     commit();
-    fightModal(ps, mon, r, coins, pst, loot, pot);
+    fightModal(ps, mon, r, coins, pst, loot, pot, trophy);
   }
 
   function fightLine(e, mon, pname) {
@@ -554,7 +565,7 @@
     return `${e.ability ? e.ability + '! ' : ''}${who} ${verb} ${e.roll} – ${e.crit ? 'KRITISCHER TREFFER! ' : 'Treffer. '}${e.dmg} Schaden.`;
   }
 
-  function fightModal(ps, mon, r, coins, pst, loot, pot) {
+  function fightModal(ps, mon, r, coins, pst, loot, pot, trophy) {
     const img = safeImg(state.settings.charImg);
     const pid = currentPet(), pname = petName(pid);
     openModal(`<div class="fight">
@@ -605,6 +616,12 @@
           lt.className = 'ln loot';
           lt.textContent = loot.dup ? `Beute: ${loot.name} (schon vorhanden, +${loot.extra} Münzen)` : `Beute: ${loot.name}! Du findest es in der Ausrüstung.`;
           log.appendChild(lt);
+        }
+        if (trophy) {
+          const tr = document.createElement('div');
+          tr.className = 'ln loot';
+          tr.innerHTML = `${ico('tro', mon.id, 36)}<span>${esc('Trophäe: ' + AR.TROPHIES[mon.id].n + '! Du findest sie in der Sammlung.')}</span>`;
+          log.appendChild(tr);
         }
         log.scrollTop = log.scrollHeight;
         el.querySelector('#f-skip').hidden = true;
@@ -1130,20 +1147,32 @@
     return html;
   }
 
+  // Trophäen je Gegner, gezählt aus den gewonnenen Kämpfen
+  const trophyCounts = () => alive('battles').reduce((m, b) => { if (b.trophy) m[b.mon] = (m[b.mon] || 0) + 1; return m; }, {});
+
   function viewCollection() {
     const unlocked = ACHIEVEMENTS.filter(a => state.achievements[a.id] && !state.achievements[a.id].deleted).length;
     const drops = alive('drops');
     const counts = drops.reduce((m, d) => { m[d.itemId] = (m[d.itemId] || 0) + 1; return m; }, {});
     const found = Object.keys(counts).length;
+    const tro = trophyCounts();
     let html = `<div class="chips" style="margin-top:18px">
       <button class="chipbtn ${collectionView === 'ach' ? 'active' : ''}" data-action="cview" data-v="ach">🏆 Erfolge ${unlocked}/${ACHIEVEMENTS.length}</button>
       <button class="chipbtn ${collectionView === 'items' ? 'active' : ''}" data-action="cview" data-v="items">🎒 Inventar ${found}/${ITEMS.length}</button>
+      ${AR ? `<button class="chipbtn ${collectionView === 'tro' ? 'active' : ''}" data-action="cview" data-v="tro">🏅 Trophäen ${Object.keys(tro).length}/${Object.keys(AR.TROPHIES).length}</button>` : ''}
     </div><div style="height:12px"></div>`;
     if (collectionView === 'ach') {
       html += `<div class="grid">` + ACHIEVEMENTS.map(a => {
         const u = state.achievements[a.id] && !state.achievements[a.id].deleted;
         return `<div class="tile ${u ? '' : 'locked'}" data-action="show-ach" data-id="${a.id}"><span class="em">${u ? achIcon(a, 56) : '🔒'}</span><span class="nm">${esc(a.n)}</span></div>`;
       }).join('') + `</div>`;
+    } else if (collectionView === 'tro' && AR) {
+      html += `<div class="grid">` + Object.entries(AR.TROPHIES).map(([mid, x]) => {
+        const n = tro[mid] || 0;
+        return n
+          ? `<div class="tile ${x.r}" data-action="show-trophy" data-id="${mid}">${n > 1 ? `<span class="count">×${n}</span>` : ''}<span class="em">${ico('tro', mid, 44)}</span><span class="nm">${esc(x.n)}</span></div>`
+          : `<div class="tile locked"><span class="em">❔</span><span class="nm muted">${esc(AR.MONSTERS[mid].name)}</span></div>`;
+      }).join('') + `</div><p class="muted small center">Trophäen sind Andenken an Gegner aus der Arena. Nach einem Sieg bekommst du manchmal eine.</p>`;
     } else {
       html += `<div class="grid">` + ITEMS.map(i => {
         const n = counts[i.id] || 0;
@@ -1500,6 +1529,11 @@
       case 'avatar':
         state.settings = { ...state.settings, avatar: t.dataset.a, updatedAt: now() };
         commit(); break;
+      case 'show-trophy': {
+        const x = AR.TROPHIES[id], n = trophyCounts()[id] || 0;
+        if (x && n) infoModal(ico('tro', id, 80), x.n, x.d, `<p class="muted small">Von: ${esc(AR.MONSTERS[id].name)} · ${n} × erhalten</p>`);
+        break;
+      }
       case 'show-ach': {
         const a = ACHIEVEMENTS.find(x => x.id === id);
         const rec = state.achievements[id];
@@ -1534,7 +1568,7 @@
       case 'stat-reset': { const c = charOf(); if (c) setSettings({ char: { ...c, alloc: { sta: 0, agi: 0, int: 0, str: 0 } } }); break; }
       case 'pet': setSettings({ pet: t.dataset.pet }); break;
       case 'img-del': setSettings({ charImg: '' }); break;
-      case 'fight': startFight(t.dataset.mon); break;
+      case 'fight': startFight(t.dataset.stage); break;
       case 'buy-gear': buyGear(id); break;
       case 'buy-potion': buyPotion(id); break;
       case 'equip': {

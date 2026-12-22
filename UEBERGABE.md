@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v14`.*
+*Stand: Version `questbuch-v15`.*
 
 ## 1. Worum es geht
 
@@ -42,7 +42,7 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 | `manifest.webmanifest`, `icons/` | Installation als App |
 | `fonts/` | selbst gehostete Schriften |
 | `lib/` | Supabase-Bibliothek (`supabase-2.121.0.js`, Lizenz MIT) |
-| `images/monsters/` | Monsterbilder als WebP (`goblin`, `wolf`, `troll`), 320 × 320, transparent |
+| `images/monsters/` | gemalte Monsterbilder als WebP (`goblin`, `wolf`, `troll`), 320 × 320, transparent. Die anderen Gegner sind Zeichnungen in `icons.js`. Eigenes Bild einsetzen: Datei hier ablegen, ID in `MON_IMG` (`icons.js`) und Pfad in `ASSETS` (`sw.js`) eintragen |
 
 Datenbank: Tabelle `public.quest_state(user_id uuid primary key references auth.users, data jsonb, updated_at timestamptz)` mit Row Level Security. Eine Zeile pro Nutzer, drei Regeln (lesen, anlegen, ändern jeweils nur für `auth.uid() = user_id`), Rechte für `authenticated` per `grant`.
 
@@ -59,7 +59,7 @@ Aktuell: 2.121.0, Paket-Prüfsumme `sha512-SvsOszZwEBWk3UFlt8uaRcrKjPVnL56rj3qTE
 
 ### Aufbau von `app.js` (grob)
 
-1. **Spielregeln** oben (`DIFF`, `SOURCES`, `TYPES`, `TITLES`, `ITEMS` (26 Fundstücke), `ACHIEVEMENTS` (27), `PRAISE`). Hilfsfunktionen `ico`, `itemIcon`, `achIcon`, `srcIcon`, `diffIcon`, `avatarIcon` greifen auf `icons.js` zu und fallen auf Emojis zurück.
+1. **Spielregeln** oben (`DIFF`, `SOURCES`, `TYPES`, `TITLES`, `ITEMS` (36 Fundstücke), `ACHIEVEMENTS` (27), `PRAISE`). Hilfsfunktionen `ico`, `itemIcon`, `achIcon`, `srcIcon`, `diffIcon`, `avatarIcon` greifen auf `icons.js` zu und fallen auf Emojis zurück.
 2. **Datums-Helfer:** `dateKey`, `weekKey`, `weekday`.
 3. **Zustand und Zusammenführen:** `COLLECTIONS`, `merge`, `normalize`, `commit`.
 4. **Abgeleitete Werte:** `totals()`, `levelInfo(xp)`, `streaks()`, `computeStats()`.
@@ -122,9 +122,10 @@ state = {
 - **Klassen:** Krieger (Wuchtschlag, Wut), Jäger (Gezielter Schuss, Fokus), Schurke (Hinterhalt mit zwei Schlägen, Energie), Magier (Feuerball, Mana, spart durch Intelligenz Ressourcen). Eigene Anfangswerte, Tempo und Rüstung je Klasse.
 - **Kampf:** Simulation mit festem Startwert (`seed`), alle Würfe als Ereignisse zum Abspielen. W20 gegen Rüstung. Kritisch ab Wurf 20 minus Beweglichkeit/4 (nicht unter 14). Lebenspunkte `25 + Ausdauer×5 + (Level−1)×4`.
 - **Begleiter** (gefundene Tiere: Katze `fox`, Eule, Drache, Einhorn): eigene Werte, greift mit an, wird vom Monster in etwa einem Drittel der Fälle angegriffen. Das Einhorn heilt. Verloren ist ein Kampf erst, wenn der Charakter fällt, und auch das kostet nichts.
-- **Monster:** Moosgoblin (Level 1), Steinwolf (Level 3), Höhlentroll (Level 7), eigene Erfindungen. Siege geben Münzen (3 / 6 / 12) und mit 30–40 % Chance ein Ausrüstungsteil (Doppeltes gibt 30 % des Preises in Münzen).
-- **Ausrüstung:** 19 Teile in vier Plätzen mit Bonuswerten, 25–220 Münzen. **Tränke:** Heil-, Kraft-, Flink- und Glückstrank, vor dem Kampf wählbar, werden verbraucht.
-- Balance wurde per Simulation grob eingestellt (mit Begleiter gewinnt Level 1 meist gegen den Goblin, der Wolf ist ab Level 3 machbar, der Troll ab etwa Level 5–7). **Echte Spielerfahrung steht aus.**
+- **Gegner:** 16 eigene Erfindungen. Stufe 1–5 haben je drei Gegner, dazu der Höhlentroll als Boss (ab Level 7). Man wählt die Stufe (`STAGES`), der Gegner wird zufällig gezogen. Siege geben 3 / 4 / 6 / 8 / 10 / 12 Münzen und mit 30–40 % Chance ein Ausrüstungsteil aus der Beute der Stufe (Doppeltes gibt 30 % des Preises in Münzen).
+- **Trophäen:** Jeder Gegner hat ein eigenes Andenken (`TROPHIES`), 40 % Chance pro Sieg. Gespeichert wird nur `trophy: true` am Kampf, gezählt wird aus den Kämpfen (Sammlung → Trophäen).
+- **Ausrüstung:** 31 Teile in vier Plätzen mit Bonuswerten, 25–230 Münzen. **Tränke:** Heil-, Kraft-, Flink- und Glückstrank, vor dem Kampf wählbar, werden verbraucht.
+- Balance per Simulation eingestellt (Durchschnitt aller Klassen, mit Katze, auf dem empfohlenen Level): mit passender Ausrüstung über 90 % Siege, ganz ohne Ausrüstung etwa 95 % auf Stufe 1 bis etwa 65 % auf Stufe 5. Krieger und Magier haben es ohne Ausrüstung schwerer als Jäger und Schurke. **Echte Spielerfahrung steht aus.**
 
 ## 6. Aussehen
 
@@ -146,7 +147,9 @@ state = {
 - **Fotos zu erledigten Quests** (privat, Supabase Storage mit Zugriffsregeln, klein gerechnet, an der Erledigung und in einer Galerie)
 - Eigene Bilder (per Bildgenerator) für Ausrüstung, Tränke, Avatare, Fundstücke; die App zeigt ein Bild, wenn es da ist, sonst die Zeichnung
 - Ausrüstung für den Begleiter
-- Mehr Monster, Ebenen oder Bosse, Beute-Feinschliff, Balance nach echtem Spielen
+- Weitere Bosse, Beute-Feinschliff, Balance nach echtem Spielen
+- **Pflanze gießen (Wunsch, noch nicht gebaut):** Trinken gießt eine Pflanze, die in 5 Schritten wächst, zum Start 5 Sorten. Fertige Pflanzen kommen in ein Regal; später vielleicht ein isometrisches Haus, das man mit gefundenen Gegenständen frei einrichtet.
+- **Verlauf löschen (Wunsch, noch nicht gebaut):** Vorher klären, was gelöscht wird. XP und Münzen werden aus diesen Einträgen berechnet.
 - Wochenrückblick, Wochen-Quests „x-mal pro Woche“
 - Push-Erinnerungen (iOS ab 16.4 nur für installierte Web-Apps, braucht Supabase-Funktion)
 - Stimmungs-Check-in: nur in Absprache mit der Nutzerin
@@ -164,6 +167,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v15:** Arena mit Stufen: 3 zufällige Gegner je Stufe 1–5 und Troll als Boss (stärker als bisher). 12 neue Ausrüstungsteile, 10 neue Fundstücke, 16 Trophäen mit eigenem Reiter in der Sammlung.
 - **v14:** Alle Fundstücke, Ausrüstung, Tränke, Erfolge und Avatare neu gezeichnet (88 Icons).
 - **v13:** Einträge verschiedener Konten auf einem Gerät werden getrennt gespeichert, Übernahme von Einträgen ohne Konto nur nach Rückfrage.
 - **v12:** Kleine Schritte in Quests; einstellbarer Tageswechsel.

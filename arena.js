@@ -43,11 +43,59 @@
     }
   };
 
-  // Testmonster (eigene Erfindungen, angelehnt an klassische Fantasy-Gegner)
-  var MONSTERS = {
-    goblin: { id: 'goblin', name: 'Moosgoblin', level: 1, hp: 130, ac: 11, atk: 3, dmg: [7, 11], interval: 1.6, regen: 0, coins: 3, desc: 'Klein, frech und leicht zu beeindrucken.' },
-    wolf: { id: 'wolf', name: 'Steinwolf', level: 3, hp: 230, ac: 13, atk: 4, dmg: [10, 15], interval: 1.2, regen: 0, coins: 6, desc: 'Schnell und zäh. Beißt gern zweimal hin.' },
-    troll: { id: 'troll', name: 'Höhlentroll', level: 7, hp: 480, ac: 12, atk: 6, dmg: [16, 24], interval: 2.2, regen: 3, coins: 12, desc: 'Langsam, aber er haut kräftig und erholt sich.' }
+  // Gegner nach Stufe (eigene Erfindungen, angelehnt an klassische Fantasy-Gegner).
+  // Pro Stufe wird vor dem Kampf zufällig einer der Gegner gezogen. level = empfohlenes Level.
+  var MONSTERS = {};
+  function m(id, name, level, hp, ac, atk, dmg, interval, regen, coins, desc) {
+    MONSTERS[id] = { id: id, name: name, level: level, hp: hp, ac: ac, atk: atk, dmg: dmg, interval: interval, regen: regen, coins: coins, desc: desc };
+  }
+  m('goblin', 'Moosgoblin', 1, 130, 11, 3, [7, 11], 1.6, 0, 3, 'Klein, frech und leicht zu beeindrucken.');
+  m('glibber', 'Glibberling', 1, 195, 9, 2, [8, 13], 1.7, 0, 3, 'Wackelt mehr, als er kämpft.');
+  m('wusel', 'Staubwusel', 1, 140, 12, 3, [6, 10], 1.2, 0, 3, 'Wohnt unterm Bett und ist schnell beleidigt.');
+  m('pilz', 'Grummelpilz', 2, 230, 10, 4, [12, 19], 2.1, 1, 4, 'Schlecht gelaunt seit dem letzten Regen.');
+  m('ratte', 'Käseratte', 2, 190, 12, 4, [9, 14], 1.3, 0, 4, 'Verteidigt ihren Käse mit vollem Einsatz.');
+  m('fleder', 'Flatterschreck', 2, 165, 14, 4, [10, 15], 1.4, 0, 4, 'Schwer zu treffen und furchtbar neugierig.');
+  m('wolf', 'Steinwolf', 3, 230, 13, 4, [10, 15], 1.2, 0, 6, 'Schnell und zäh. Beißt gern zweimal hin.');
+  m('irrlicht', 'Irrlicht', 3, 210, 15, 5, [12, 18], 1.5, 0, 6, 'Flackert mal hier, mal dort.');
+  m('skelett', 'Klapperskelett', 3, 265, 12, 5, [14, 20], 1.8, 0, 6, 'Hat nichts auf den Rippen, aber viel Humor.');
+  m('dorn', 'Dornenmaul', 4, 355, 11, 5, [18, 26], 1.9, 2, 8, 'Eine Blume mit großem Appetit.');
+  m('geist', 'Seufzergeist', 4, 270, 15, 6, [14, 20], 1.5, 0, 8, 'Will eigentlich nur, dass jemand zuhört.');
+  m('mimik', 'Truhenmimik', 4, 315, 13, 5, [20, 29], 2.2, 0, 8, 'Sieht aus wie Beute, beißt aber.');
+  m('golem', 'Felsgolem', 5, 435, 14, 5, [24, 33], 2.5, 0, 10, 'Bewegt sich selten. Wenn doch, dann gründlich.');
+  m('echse', 'Glutechse', 5, 400, 13, 6, [15, 22], 1.3, 0, 10, 'Heißblütig und ziemlich flink.');
+  m('ritter', 'Schattenritter', 5, 365, 15, 6, [19, 27], 1.8, 0, 10, 'Höflich, aber hartnäckig.');
+  m('troll', 'Höhlentroll', 7, 705, 12, 6, [25, 37], 2.2, 3, 12, 'Langsam, aber er haut kräftig und erholt sich.');
+
+  // Stufen in der Arena, je mit Beute nach Siegen
+  var STAGES = [
+    { id: 1, name: 'Stufe 1', title: 'Moosige Wiese', chance: 0.3, pool: ['club', 'dagger', 'cap', 'hood', 'headband', 'tunic', 'ring', 'robe', 'twig', 'feathercharm'] },
+    { id: 2, name: 'Stufe 2', title: 'Alter Keller', chance: 0.3, pool: ['bow', 'spear', 'twig', 'hood', 'headband', 'vest', 'tunic', 'robe', 'ring', 'feathercharm', 'helm'] },
+    { id: 3, name: 'Stufe 3', title: 'Nebelpfad', chance: 0.35, pool: ['bow', 'spear', 'sword', 'helm', 'wizhat', 'laurel', 'vest', 'cloak', 'horseshoe', 'bracer'] },
+    { id: 4, name: 'Stufe 4', title: 'Vergessenes Gewölbe', chance: 0.35, pool: ['sword', 'crossbow', 'starwand', 'laurel', 'wizhat', 'chain', 'scale', 'cloak', 'amulet', 'bracer'] },
+    { id: 5, name: 'Stufe 5', title: 'Glutberg', chance: 0.4, pool: ['crossbow', 'starwand', 'grimoire', 'axe', 'crown', 'chain', 'scale', 'plate', 'amulet', 'moonring'] },
+    { id: 7, name: 'Boss', title: 'Trollhöhle', chance: 0.4, pool: ['grimoire', 'axe', 'crown', 'plate', 'moonring', 'tooth', 'starwand', 'crossbow', 'scale', 'amulet'] }
+  ];
+  STAGES.forEach(function (s) { s.mons = Object.keys(MONSTERS).filter(function (k) { return MONSTERS[k].level === s.id; }); });
+
+  // Trophäen: Andenken an besiegte Gegner. Gezählt werden sie aus den Kämpfen (battles.trophy).
+  var TROPHY_CHANCE = 0.4;
+  var TROPHIES = {
+    goblin: { n: 'Moosiger Ohrring', r: 'common', d: 'Hat er dir freiwillig geschenkt. Fast.' },
+    glibber: { n: 'Glibberwürfel', r: 'common', d: 'Wackelt noch ein bisschen nach.' },
+    wusel: { n: 'Flusenknäuel', r: 'common', d: 'Mit Schleife. Eigentlich ganz niedlich.' },
+    pilz: { n: 'Leuchtpilz', r: 'common', d: 'Leuchtet auch, wenn die Laune mal nicht mitmacht.' },
+    ratte: { n: 'Ehrenkäse', r: 'common', d: 'Aus Respekt mit dir geteilt.' },
+    fleder: { n: 'Flügelfächer', r: 'common', d: 'Sorgt für frischen Wind.' },
+    wolf: { n: 'Steinkralle', r: 'rare', d: 'Schwer, glatt und sehr beeindruckend.' },
+    irrlicht: { n: 'Licht im Glas', r: 'rare', d: 'Es wollte gern mitkommen.' },
+    skelett: { n: 'Knochen mit Schleife', r: 'rare', d: 'Er hat ja noch genug davon.' },
+    dorn: { n: 'Dornenrose', r: 'rare', d: 'Auch Stacheliges kann blühen.' },
+    geist: { n: 'Geisterglocke', r: 'rare', d: 'Klingt leise, wenn jemand an dich denkt.' },
+    mimik: { n: 'Goldzahn', r: 'rare', d: 'Das Lächeln der Truhe fehlt jetzt eine Ecke.' },
+    golem: { n: 'Runenstein', r: 'epic', d: 'Warm in der Hand, auch im Winter.' },
+    echse: { n: 'Glutschuppe', r: 'epic', d: 'Glüht weiter, auch nach langen Tagen.' },
+    ritter: { n: 'Schatten\u00ADwappen', r: 'epic', d: 'Mit einer Verbeugung überreicht.' },
+    troll: { n: 'Trollhorn', r: 'legendary', d: 'So groß wie dein Mut.' }
   };
 
   // Ausrüstung: Bonuswerte auf die vier Werte. Alle Klassen dürfen alles tragen.
@@ -66,18 +114,30 @@
     g('twig', 'Zweigstab', 'weapon', 'common', { int: 3 }, 45, 'Ein Ast mit etwas Magie darin.'),
     g('sword', 'Stahlschwert', 'weapon', 'rare', { str: 4, sta: 1 }, 110, 'Gute Klinge, gute Laune.'),
     g('starwand', 'Sternenstab', 'weapon', 'rare', { int: 4, agi: 2 }, 120, 'Funkelt, wenn du dich konzentrierst.'),
+    g('spear', 'Jagdspeer', 'weapon', 'common', { str: 2, agi: 1 }, 45, 'Hält Monster auf höflichen Abstand.'),
+    g('crossbow', 'Armbrust', 'weapon', 'rare', { agi: 4, sta: 1 }, 115, 'Klick, klack, getroffen.'),
+    g('grimoire', 'Wachsames Zauberbuch', 'weapon', 'epic', { int: 6, sta: 1 }, 220, 'Liest manchmal zurück.'),
     g('axe', 'Runenaxt', 'weapon', 'epic', { str: 6, agi: 1 }, 220, 'Alte Runen, frisch geschliffen.'),
     g('cap', 'Lederkappe', 'head', 'common', { sta: 2 }, 25, 'Hält den Kopf warm.'),
     g('hood', 'Kapuze', 'head', 'common', { agi: 2 }, 30, 'Praktisch bei Regen und Monstern.'),
     g('helm', 'Eisenhelm', 'head', 'rare', { sta: 3, str: 1 }, 90, 'Dellen sind Erinnerungen.'),
     g('wizhat', 'Weisenhut', 'head', 'rare', { int: 3, sta: 1 }, 90, 'Spitz, schief und sehr schlau.'),
+    g('headband', 'Rotes Stirnband', 'head', 'common', { str: 2 }, 30, 'Sitzt fest, wenn es ernst wird.'),
+    g('laurel', 'Lorbeerkranz', 'head', 'rare', { agi: 3, sta: 1 }, 90, 'Für alles, was du schon geschafft hast.'),
+    g('crown', 'Sternenkrone', 'head', 'epic', { sta: 2, agi: 2, int: 2, str: 2 }, 220, 'Steht dir wirklich gut.'),
     g('tunic', 'Lederwams', 'chest', 'common', { sta: 3 }, 40, 'Robust und bequem.'),
     g('robe', 'Stoffrobe', 'chest', 'common', { int: 3 }, 40, 'Weit, weich, voller Taschen.'),
     g('chain', 'Kettenhemd', 'chest', 'rare', { sta: 5 }, 130, 'Klingt beim Gehen wie ein Glockenspiel.'),
     g('cloak', 'Schattenmantel', 'chest', 'rare', { agi: 3, sta: 2 }, 130, 'Fast unsichtbar bei Kerzenlicht.'),
+    g('vest', 'Reiseweste', 'chest', 'common', { agi: 2, sta: 1 }, 40, 'Sieben Taschen, alle nützlich.'),
+    g('scale', 'Schuppenpanzer', 'chest', 'rare', { sta: 3, str: 2 }, 130, 'Glitzert wie ein Fisch im Mondschein.'),
+    g('plate', 'Prunkharnisch', 'chest', 'epic', { sta: 6, str: 2 }, 230, 'Blitzblank poliert und sehr stabil.'),
     g('ring', 'Messingring', 'trinket', 'common', { sta: 2 }, 30, 'Glänzt mehr, als er kostet.'),
     g('horseshoe', 'Hufeisen', 'trinket', 'rare', { agi: 2, str: 2 }, 100, 'Mit Glück und Eisen.'),
     g('amulet', 'Amulett der Ruhe', 'trinket', 'rare', { int: 3, sta: 2 }, 100, 'Atme ein, atme aus.'),
+    g('feathercharm', 'Federkette', 'trinket', 'common', { agi: 2 }, 30, 'Drei Federn, ein leichter Schritt.'),
+    g('bracer', 'Bronzearmreif', 'trinket', 'rare', { str: 3, sta: 2 }, 100, 'Für einen starken Arm.'),
+    g('moonring', 'Mondring', 'trinket', 'epic', { int: 5, sta: 3 }, 220, 'Leuchtet, wenn es dunkel wird.'),
     g('tooth', 'Drachenzahn', 'trinket', 'epic', { str: 4, agi: 4 }, 220, 'Etwas für ganz Mutige.')
   ].forEach(function (x) { GEAR[x.id] = x; });
 
@@ -87,13 +147,6 @@
     power: { id: 'power', name: 'Krafttrank', price: 15, desc: '+25 % Schaden im nächsten Kampf', buff: { dmg: 0.25 } },
     speed: { id: 'speed', name: 'Flinktrank', price: 15, desc: 'Du greifst 20 % schneller an', buff: { spd: 0.2 } },
     lucky: { id: 'lucky', name: 'Glückstrank', price: 18, desc: 'Kritische Treffer kommen etwas häufiger', buff: { crit: 2 } }
-  };
-
-  // Beute nach Siegen
-  var DROPS = {
-    goblin: { chance: 0.3, pool: ['club', 'dagger', 'cap', 'hood', 'tunic', 'ring', 'robe', 'twig', 'bow'] },
-    wolf: { chance: 0.35, pool: ['bow', 'twig', 'hood', 'tunic', 'robe', 'helm', 'wizhat', 'cloak', 'horseshoe', 'sword'] },
-    troll: { chance: 0.4, pool: ['sword', 'starwand', 'helm', 'wizhat', 'chain', 'cloak', 'amulet', 'axe', 'tooth'] }
   };
 
   function derive(cls, alloc, level, mealPct, bonus, buff) {
@@ -228,5 +281,5 @@
     return { win: win, timeout: !win && php > 0 && mhp > 0, events: ev, php: php, chp: chp, mhp: mhp, seconds: t };
   }
 
-  window.QB_ARENA = { POINTS_PER_LEVEL: POINTS_PER_LEVEL, STATS: STATS, CLASSES: CLASSES, MONSTERS: MONSTERS, GEAR_SLOTS: GEAR_SLOTS, GEAR: GEAR, POTIONS: POTIONS, DROPS: DROPS, PET_TYPES: PET_TYPES, PET_POINTS_PER_LEVEL: PET_POINTS_PER_LEVEL, derive: derive, derivePet: derivePet, simulate: simulate };
+  window.QB_ARENA = { POINTS_PER_LEVEL: POINTS_PER_LEVEL, STATS: STATS, CLASSES: CLASSES, MONSTERS: MONSTERS, GEAR_SLOTS: GEAR_SLOTS, GEAR: GEAR, POTIONS: POTIONS, STAGES: STAGES, TROPHIES: TROPHIES, TROPHY_CHANCE: TROPHY_CHANCE, PET_TYPES: PET_TYPES, PET_POINTS_PER_LEVEL: PET_POINTS_PER_LEVEL, derive: derive, derivePet: derivePet, simulate: simulate };
 })();

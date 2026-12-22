@@ -519,6 +519,11 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 .eqchip.txt.on { background: #ffd36a; }
 .tokens { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 1px 10px; border-radius: 12px; border: 2px solid var(--ink); background: #ffd36a; font-size: 12px; font-weight: 800; color: var(--ink); }
 .mon-ico { overflow: hidden; }
+.stage-hint { color: var(--cream); font-size: 13.5px; margin: 0 4px 12px; }
+.flog .ln.loot { align-items: center; }
+.stage-mons { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+.stage-mon { flex: 1 1 0; min-width: 0; max-width: 160px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; font-size: 12px; line-height: 1.3; }
+.stage-mon b { font-size: 12.5px; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
 .mon-ico img { display: block; }
 .flog .ln.loot { justify-content: center; font-weight: 800; color: #9c3b33; text-align: center; padding-top: 4px; }
 
