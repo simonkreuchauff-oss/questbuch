@@ -519,6 +519,45 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 .eqchip.txt.on { background: #ffd36a; }
 .tokens { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 1px 10px; border-radius: 12px; border: 2px solid var(--ink); background: #ffd36a; font-size: 12px; font-weight: 800; color: var(--ink); }
 .mon-ico { overflow: hidden; }
+/* Trinken und Pflanzen */
+.drinkrow { gap: 14px; }
+.plantpic { flex: none; width: 84px; height: 84px; display: grid; place-items: center; background: #e8cf9c; border: 3px solid var(--ink); border-radius: 16px; }
+.growbar { height: 14px; margin: 6px 0; border: 2.5px solid var(--ink); border-radius: 8px; background: #d9bf8c; overflow: hidden; }
+.growbar > div { height: 100%; background: linear-gradient(#8fd0e8, #4f8fc4); transition: width .4s; }
+.drinks { display: flex; gap: 8px; margin: 12px 0 4px; }
+.drinks .btn { flex: 1; padding-left: 6px; padding-right: 6px; }
+.seeds { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 12px 0 4px; }
+.seed { flex: 0 0 88px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; background: none; border: none; color: var(--text); font-size: 12px; font-weight: 700; }
+.seed span { display: grid; place-items: center; width: 60px; height: 60px; background: #e8cf9c; border: 3px solid var(--ink); border-radius: 16px; }
+
+/* Zuhause */
+.room { margin: 0 -8px 12px; }
+.room svg { display: block; width: 100%; height: auto; overflow: visible; }
+.room.edit svg { touch-action: none; -webkit-user-select: none; user-select: none; }
+.room.edit .pl { cursor: grab; }
+.room.edit .pl.sel { filter: drop-shadow(0 0 2px #fff3c4) drop-shadow(0 0 5px #ffd36a); }
+.room.edit .pl.drag { opacity: .85; cursor: grabbing; }
+.roombar { flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.roombar .grow { flex: 1 0 100%; }
+.stuff { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.stuffbtn { position: relative; width: 84px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; background: none; border: none; color: var(--text); font-size: 11.5px; line-height: 1.25; font-weight: 700; text-align: center; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
+.stuffbtn .pic { display: grid; place-items: center; width: 60px; height: 60px; background: #e8cf9c; border: 3px solid var(--ink); border-radius: 14px; }
+.stuffbtn .count { position: absolute; top: -6px; right: 4px; padding: 0 6px; background: #ffd36a; border: 2px solid var(--ink); border-radius: 10px; }
+
+/* Questbuch */
+.bookcard { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; color: var(--text); font: inherit; }
+.bookcard .grow { display: flex; flex-direction: column; }
+.sheet.book { background: linear-gradient(90deg, #6d2f2a 0 14px, #4a1d1a 14px 18px, #f7e9c8 18px 30px, #fbf1d9 60px); padding-left: 34px; }
+.bookpage { height: 50vh; margin-top: 12px; padding: 4px 6px 12px 0; overflow-y: auto; border-top: 2px solid rgba(59, 38, 22, .3); border-bottom: 2px solid rgba(59, 38, 22, .3); }
+.bookpage h4 { margin: 16px 0 4px; font-size: 15px; color: var(--primary); }
+.bl { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 0; background: none; border: none; border-bottom: 1.5px dotted rgba(59, 38, 22, .3); color: var(--text); font: inherit; font-size: 14px; text-align: left; }
+.bl .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bl small { display: block; font-size: 12px; color: var(--muted); }
+.bl .bmon { width: 30px; height: 30px; display: grid; place-items: center; overflow: hidden; background: #2d1b0f; border-radius: 50%; }
+.bx { flex: none; width: 32px; height: 32px; background: none; border: none; color: var(--muted); font-size: 13px; }
+.booksum { margin: 6px 0; }
+.bookpager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.bookfoot { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; }
 .stage-hint { color: var(--cream); font-size: 13.5px; margin: 0 4px 12px; }
 .flog .ln.loot { align-items: center; }
 .stage-mons { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }

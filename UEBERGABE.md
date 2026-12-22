@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v15`.*
+*Stand: Version `questbuch-v16`.*
 
 ## 1. Worum es geht
 
@@ -36,6 +36,7 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 | `styles.css` | Design „Taverne bei Nacht“ (Holz, Pergament, Gold, dicke Konturen), auf Handy optimiert, iPhone-Ränder berücksichtigt |
 | `app.js` | gesamte App-Logik und Oberfläche (~95 KB), eine sofort ausgeführte Funktion |
 | `arena.js` | reine Kampf- und Charakterlogik ohne Oberfläche (`window.QB_ARENA`) |
+| `house.js` | Pflanzen, Möbel und das isometrische Zimmer: Logik und Zeichnen (`window.QB_HOUSE`) |
 | `icons.js` | alle gezeichneten SVG-Icons (`window.qbIcon`, `qbAvatar`, `qbMon`) und die Monsterbilder-Anbindung |
 | `config.js` | `window.QUEST_CONFIG = { supabaseUrl, supabaseAnonKey, appName }` (nur öffentlicher Key) |
 | `sw.js` | Offline-Speicher. **Bei Änderungen `CACHE` hochzählen und neue Dateien in `ASSETS` eintragen** |
@@ -84,18 +85,23 @@ state = {
               char: { cls: krieger|jaeger|schurke|magier, alloc: {sta,agi,int,str} },
               charImg (Data-URL, JPEG 192 px), pet (Gegenstands-ID), petAlloc: { [petId]: alloc },
               petImg: { [petId]: Data-URL, JPEG 160 px }, equip: { weapon, head, chest, trinket },
-              potion (gewählter Trank), arenaSince (Zeitstempel) },
+              potion (gewählter Trank), arenaSince (Zeitstempel),
+              drinksEnabled (Standard an), bookFrom (Einträge davor zeigt das Questbuch nicht) },
   quests (optional steps: [{ id, text, doneFor }]), completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
   meals:   { [YYYY-MM-DD-slot]: { date, slot: breakfast|lunch|dinner, ts, paid?, cost? } },
   meds:    { [id]: { ts } },
   lists:   { [id]: { date, kind: need|should|want, text, done, createdAt } },
   battles: { [id]: { ts, mon, win, coins, seed, potion?, loot? } },
   gear:    { [itemId]: { itemId, ts, cost, source: shop|drop } },
-  potions: { [id]: { potionId, ts, cost, usedTs? } }
+  potions: { [id]: { potionId, ts, cost, usedTs? } },
+  drinks:  { [YYYY-MM-DD-pflanzenId]: { date, plant, log: [ml, …] } },
+  plants:  { [id]: { kind, ts } },
+  furniture: { [id]: { itemId, ts, cost, source: shop|quest } },
+  house:   { [id]: { kind: furn|plant|item|tro, ref, u, v, flip?, on?, slot? } }
 }
 ```
 
-**Immer berechnet, nie gespeichert:** XP, Level, Münzen (Einnahmen minus Ausgaben aus Käufen, bezahlten Mahlzeiten, Ausrüstung und Tränken), Serien, Kampfmarken.
+**Immer berechnet, nie gespeichert:** XP, Level, Münzen (Einnahmen minus Ausgaben aus Käufen, bezahlten Mahlzeiten, Ausrüstung, Tränken und Möbeln), Serien, Kampfmarken.
 
 **Trennung der Konten auf einem Gerät:** Jedes Konto hat lokal einen eigenen Schlüssel (`questbuch.state.v1.<Konto-ID>`), Einträge ohne Konto liegen unter `questbuch.state.v1`. `questbuch.owner` merkt sich, wessen Zustand gerade angezeigt wird. Synchronisiert wird nur, wenn das zum angemeldeten Konto passt. Einträge ohne Konto werden erst nach Rückfrage übernommen. Beim Abmelden bleiben die Einträge auf dem Gerät gespeichert, werden aber nicht mehr angezeigt.
 
@@ -114,6 +120,10 @@ state = {
 - **Tageswechsel:** Standard Mitternacht, im Profil bis 5 Uhr verschiebbar. Alles Tagesbezogene nutzt `today()`, `weekKey()` und `weekday()`, nie direkt `new Date()`.
 - **Tagesplan:** drei Checklisten (Need-to-do, Should-do, Wanna-do), höchstens 3 Einträge je Liste, jeder Tag beginnt leer, keine XP. Beim Öffnen ohne Einträge erscheint ein freundlicher Hinweis. Es gibt keine Push-Erinnerung.
 - **Mahlzeiten:** drei Punkte pro Tag (Frühstück, Mittag, Abend). Jede Mahlzeit gibt Charakter und Begleiter **+10 % Lebenspunkte** im Kampf. Hunger ist **nur eine Anzeige** (satt unter 3 h, zufrieden unter 5 h, sonst hungrig, nachts 22–6 Uhr „ruht sich aus“) ohne Wirkung auf Werte. Optional: Mahlzeit mit 25 Münzen ausgleichen (Standard aus).
+- **Trinken und Pflanzen:** Auf „Heute“ trägt man 200, 300 oder 500 ml ein, das gießt die aktuelle Pflanze (5 Sorten). Sie wächst nach 2, dann 4, 6, 8 und 10 weiteren Litern (`STEPS`), zusammen 30 l. Pro Tag zählen höchstens 3 l fürs Wachsen (`DAY_CAP`), damit niemand für die Pflanze zu viel trinkt. Pflanzen welken nie. Abschaltbar im Profil.
+- **Zuhause** (Sammlung → Zuhause): Zimmer mit 7 × 7 Feldern. Möbel, Pflanzen, Fundstücke und Trophäen lassen sich im Modus „Einrichten“ frei ziehen, Kleines rastet auf Regal, Tisch, Sessel, Kamin und Truhe ein. Aufstellen kann man so viele Stücke, wie man besitzt. Das erste Regal (`start-shelf`) gehört allen.
+- **Möbel:** 10 Stück, 50–260 Münzen, mehrfach kaufbar. Nach einer Quest findet man mit 40 % der normalen Fund-Chance (`FURN_SHARE`) eins, das noch fehlt.
+- **Questbuch** (Profil): Übersicht nach Quest (mit Anzahl), nach Tag und nach Kampf. Ausgelassene Tage werden nicht gezeigt. „Ausblenden“ setzt nur `hidden: true`, „Buch leeren“ setzt `bookFrom`. XP, Münzen und Trophäen bleiben, beides lässt sich wieder einblenden. Die Datensätze selbst werden dabei nicht gelöscht.
 - **Kampfmarken:** Jede erledigte Quest gibt eine, jeder Kampf kostet eine (Zählung ab `arenaSince`). Ohne Marke ist „Kämpfen“ gesperrt. Es gibt keinen Timer.
 
 ### Arena (Logik in `arena.js`)
@@ -148,8 +158,7 @@ state = {
 - Eigene Bilder (per Bildgenerator) für Ausrüstung, Tränke, Avatare, Fundstücke; die App zeigt ein Bild, wenn es da ist, sonst die Zeichnung
 - Ausrüstung für den Begleiter
 - Weitere Bosse, Beute-Feinschliff, Balance nach echtem Spielen
-- **Pflanze gießen (Wunsch, noch nicht gebaut):** Trinken gießt eine Pflanze, die in 5 Schritten wächst, zum Start 5 Sorten. Fertige Pflanzen kommen in ein Regal; später vielleicht ein isometrisches Haus, das man mit gefundenen Gegenständen frei einrichtet.
-- **Verlauf löschen (Wunsch, noch nicht gebaut):** Vorher klären, was gelöscht wird. XP und Münzen werden aus diesen Einträgen berechnet.
+- Mehr Möbel, weitere Zimmer, Tapeten und Böden
 - Wochenrückblick, Wochen-Quests „x-mal pro Woche“
 - Push-Erinnerungen (iOS ab 16.4 nur für installierte Web-Apps, braucht Supabase-Funktion)
 - Stimmungs-Check-in: nur in Absprache mit der Nutzerin
@@ -167,6 +176,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v16:** Trinken gießt Pflanzen (5 Sorten, 5 Schritte), isometrisches Zuhause zum Einrichten mit 10 Möbeln, Questbuch statt Verlauf im Profil.
 - **v15:** Arena mit Stufen: 3 zufällige Gegner je Stufe 1–5 und Troll als Boss (stärker als bisher). 12 neue Ausrüstungsteile, 10 neue Fundstücke, 16 Trophäen mit eigenem Reiter in der Sammlung.
 - **v14:** Alle Fundstücke, Ausrüstung, Tränke, Erfolge und Avatare neu gezeichnet (88 Icons).
 - **v13:** Einträge verschiedener Konten auf einem Gerät werden getrennt gespeichert, Übernahme von Einträgen ohne Konto nur nach Rückfrage.

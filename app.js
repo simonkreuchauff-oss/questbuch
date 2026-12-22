@@ -54,6 +54,7 @@
     epic:   { common: 25, rare: 38, epic: 25, legendary: 12 },
     level:  { common: 0,  rare: 60, epic: 30, legendary: 10 }
   };
+  const FURN_SHARE = 0.4; // Chance auf ein Möbelstück im Verhältnis zur Fund-Chance
   const RARITY = {
     common:    { label: 'Gewöhnlich' },
     rare:      { label: 'Selten' },
@@ -185,7 +186,7 @@
   //  updatedAt und werden beim Löschen nur markiert (deleted), damit
   //  die Synchronisation zwischen Geräten sauber zusammenführen kann.
   // -------------------------------------------------------------------
-  const COLLECTIONS = ['quests', 'completions', 'rewards', 'purchases', 'restDays', 'achievements', 'drops', 'levelRewards', 'meals', 'meds', 'lists', 'battles', 'gear', 'potions'];
+  const COLLECTIONS = ['quests', 'completions', 'rewards', 'purchases', 'restDays', 'achievements', 'drops', 'levelRewards', 'meals', 'meds', 'lists', 'battles', 'gear', 'potions', 'drinks', 'plants', 'furniture', 'house'];
 
   function emptyState() {
     const s = { settings: { name: '', avatar: '🧙‍♀️', updatedAt: 0 } };
@@ -335,7 +336,196 @@
         ${items.length < LIST_MAX ? `<form class="list-add" data-kind="${k}"><input type="text" name="t" maxlength="80" placeholder="Hinzufügen …" autocomplete="off"><button class="btn small" type="submit" aria-label="Hinzufügen">+</button></form>` : ''}</div>`;
     }).join('');
   }
-  const dayCards = () => mealCard() + medCard() + listCard();
+  const dayCards = () => mealCard() + drinkCard() + medCard() + listCard();
+
+  // -------------------------------------------------------------------
+  //  Trinken und Pflanzen (Logik in house.js)
+  //  Pro Tag und Pflanze gibt es einen Datensatz mit den Mengen in ml.
+  // -------------------------------------------------------------------
+  const HO = window.QB_HOUSE;
+  const DRINK_SIZES = [200, 300, 500];
+  const drinksOn = () => !!HO && state.settings.drinksEnabled !== false;
+  const drinkSum = (d) => (d.log || []).reduce((a, b) => a + b, 0);
+  const fmtL = (ml) => (ml / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' l';
+  const drunkToday = () => alive('drinks').filter(d => d.date === today()).reduce((a, d) => a + drinkSum(d), 0);
+  const plantMl = (pid) => alive('drinks').filter(d => d.plant === pid).reduce((a, d) => a + Math.min(HO.DAY_CAP, drinkSum(d)), 0);
+  const plantGrowth = (pid) => HO.growth(plantMl(pid));
+  const plantsSorted = () => alive('plants').filter(p => HO.PLANTS[p.kind]).sort((a, b) => a.ts - b.ts);
+  const activePlant = () => plantsSorted().find(p => !plantGrowth(p.id).done) || null;
+  const plantStage = (pid) => { const p = state.plants[pid]; return p ? p.kind + '-' + plantGrowth(pid).stage : ''; };
+
+  function plantSeed(kind) {
+    if (!HO.PLANTS[kind] || activePlant()) return;
+    put('plants', { id: uid(), kind, ts: now() });
+    commit();
+    toast(HO.PLANTS[kind].n + ' eingepflanzt 🌱', 'Mit jedem Schluck wächst deine Pflanze ein Stück.');
+  }
+  function addDrink(ml) {
+    const p = activePlant();
+    if (!p || !DRINK_SIZES.includes(ml)) return;
+    const before = plantGrowth(p.id).stage, id = today() + '-' + p.id;
+    const old = state.drinks[id] && !state.drinks[id].deleted ? state.drinks[id].log : [];
+    put('drinks', { id, date: today(), plant: p.id, log: [...old, ml] });
+    const g = plantGrowth(p.id);
+    commit();
+    if (g.stage === before) return;
+    if (g.done) queueEvents([{ kind: 'plant', plant: p }]);
+    else toast(HO.PLANTS[p.kind].n + ' ist gewachsen 🌱', `Schritt ${g.stage} von ${HO.STEPS.length}`);
+  }
+  const lastDrink = () => alive('drinks').filter(d => d.date === today() && (d.log || []).length).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  function undoDrink() {
+    const d = lastDrink();
+    if (!d) return;
+    put('drinks', { ...d, log: d.log.slice(0, -1) });
+    commit();
+  }
+  function drinkCard() {
+    if (!drinksOn()) return '';
+    const p = activePlant(), sum = drunkToday();
+    const head = `<div class="dc-head">Trinken <small>${sum ? fmtL(sum) + ' heute' : ''}</small></div>`;
+    const undo = lastDrink() ? '<button class="linkbtn small" data-action="drink-undo">Letztes zurücknehmen</button>' : '';
+    if (!p) {
+      const grown = plantsSorted().length;
+      return `<div class="card daycard">${head}<div class="small">${grown ? 'Deine Pflanze ist ausgewachsen und kann in dein <button class="linkbtn" data-action="home">Zuhause</button>. Welche soll als Nächstes wachsen?' : 'Such dir eine Pflanze aus. Wenn du etwas trinkst, wird sie gegossen und wächst.'}</div>
+        <div class="seeds">${Object.keys(HO.PLANTS).map(k => `<button class="seed" data-action="seed" data-kind="${k}"><span>${ico('plant', k + '-5', 46)}</span>${HO.PLANTS[k].n}</button>`).join('')}</div>${undo}</div>`;
+    }
+    const g = plantGrowth(p.id), full = drinkSum(state.drinks[today() + '-' + p.id] || {}) >= HO.DAY_CAP;
+    return `<div class="card daycard">${head}<div class="row drinkrow"><span class="plantpic">${ico('plant', p.kind + '-' + g.stage, 72)}</span><div class="grow">
+        <b>${HO.PLANTS[p.kind].n}</b> <small class="muted">Schritt ${g.stage} von ${HO.STEPS.length}</small>
+        <div class="growbar"><div style="width:${Math.round(g.have / g.need * 100)}%"></div></div>
+        <div class="muted small">${full ? 'Für heute ist deine Pflanze gut versorgt. Morgen wächst sie weiter.' : 'Noch ' + fmtL(g.need - g.have) + ' bis zum nächsten Schritt'}</div></div></div>
+      <div class="drinks">${DRINK_SIZES.map(ml => `<button class="btn small secondary" data-action="drink" data-ml="${ml}">+ ${ml} ml</button>`).join('')}</div>${undo}</div>`;
+  }
+
+  // -------------------------------------------------------------------
+  //  Zuhause: gefundene und gekaufte Sachen frei im Zimmer anordnen
+  // -------------------------------------------------------------------
+  let houseEdit = false, houseSel = '', houseCat = 'furn', houseDrag = null;
+  const START_SHELF = { id: 'start-shelf', kind: 'furn', ref: 'shelf', u: 2.5, v: 0 }; // das erste Regal gehört allen
+  const HOUSE_CATS = { furn: 'Möbel', plant: 'Pflanzen', item: 'Fundstücke', tro: 'Trophäen' };
+  const furnCount = (id) => alive('furniture').filter(x => x.itemId === id).length + (id === 'shelf' ? 1 : 0);
+  function houseOwned(kind) { // { ref: Anzahl }
+    if (kind === 'plant') return Object.fromEntries(plantsSorted().map(p => [p.id, 1]));
+    if (kind === 'tro') return trophyCounts();
+    const out = {};
+    if (kind === 'furn') Object.keys(HO.FURN).forEach(id => { const n = furnCount(id); if (n) out[id] = n; });
+    else alive('drops').forEach(d => { if (ITEM_BY_ID[d.itemId]) out[d.itemId] = (out[d.itemId] || 0) + 1; });
+    return out;
+  }
+  const houseName = (r) => r.kind === 'furn' ? HO.FURN[r.ref].n : r.kind === 'tro' ? AR.TROPHIES[r.ref].n
+    : r.kind === 'plant' ? HO.PLANTS[state.plants[r.ref].kind].n : ITEM_BY_ID[r.ref].n;
+  // Was im Zimmer steht. Sachen, die es nicht mehr gibt (z. B. nach „Rückgängig“), werden übersprungen.
+  function housePlaced() {
+    const own = {}, all = alive('house');
+    if (!state.house[START_SHELF.id]) all.unshift(START_SHELF);
+    Object.keys(HOUSE_CATS).forEach(k => { own[k] = { ...houseOwned(k) }; });
+    const list = all.filter(r => own[r.kind] && own[r.kind][r.ref]-- > 0);
+    // Steht das Möbel nicht mehr da, kommt die Sache darauf auf den Boden
+    return list.map(r => r.on && !list.some(x => x.id === r.on) ? { ...r, on: undefined, slot: undefined } : r);
+  }
+  const houseIcon = (kind, ref, size) => ico(kind, kind === 'plant' ? plantStage(ref) : ref, size);
+  const houseAvailable = (kind) => {
+    const own = houseOwned(kind), placed = housePlaced();
+    return Object.keys(own).map(ref => ({ ref, n: own[ref] - placed.filter(r => r.kind === kind && r.ref === ref).length })).filter(x => x.n > 0);
+  };
+  const saveSpot = (r) => { const { on, slot, updatedAt, ...o } = r; return put('house', on ? { ...o, on, slot } : o); };
+  function houseAdd(kind, ref) {
+    if (!houseAvailable(kind).some(x => x.ref === ref)) return;
+    const list = housePlaced();
+    let r = { id: uid(), kind, ref, u: 3.5, v: 3.5 };
+    if (HO.isWall(r)) r = HO.place(r, 100, 100 * 0.5 - 118);
+    else if (kind === 'furn') r = HO.place(r, 0, 45);
+    else {
+      const s = HO.freeSlots(list)[0];
+      if (s) r = { ...r, on: s.on, slot: s.slot };
+      else { r.u = 2 + Math.floor(Math.random() * 13) / 4; r.v = 3 + Math.floor(Math.random() * 13) / 4; }
+    }
+    houseSel = saveSpot(r).id;
+    commit();
+    const el = $('#room');
+    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  function houseTurn() {
+    const r = housePlaced().find(x => x.id === houseSel);
+    if (!r || r.kind !== 'furn') return;
+    const a = HO.anchor(r), t = { ...r, flip: !r.flip };
+    saveSpot(HO.isWall(r) ? t : HO.place(t, a[0], a[1]));
+    commit();
+  }
+  function houseStore() {
+    const list = housePlaced(), r = list.find(x => x.id === houseSel);
+    if (!r) return;
+    if (!state.house[r.id]) saveSpot(r);
+    list.filter(x => x.id === r.id || x.on === r.id).forEach(x => remove('house', x.id));
+    houseSel = '';
+    commit();
+  }
+  function viewHome() {
+    if (!HO || !AR) return '<div class="card empty">Das Zimmer konnte nicht geladen werden.</div>';
+    const list = housePlaced(), sel = houseEdit && list.find(r => r.id === houseSel);
+    let html = `<div class="room ${houseEdit ? 'edit' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)))}</div>`;
+    if (!houseEdit) {
+      return html + `<div class="center"><button class="btn" data-action="home-edit">Einrichten</button></div>
+        <p class="hint center">Hier ist Platz für deine Pflanzen, Möbel, Fundstücke und Trophäen. Möbel gibt es im Laden oder manchmal nach einer Quest.</p>`;
+    }
+    const av = houseAvailable(houseCat);
+    return html + `<div class="card"><div class="row roombar"><div class="grow small">${sel ? `<b>${esc(houseName(sel))}</b>` : '<span class="muted">Tippe etwas an oder zieh es an seinen Platz.</span>'}</div>
+        ${sel ? `${sel.kind === 'furn' ? '<button class="btn small secondary" data-action="home-turn">Drehen</button>' : ''}<button class="btn small secondary" data-action="home-store">Wegräumen</button>` : ''}
+        <button class="btn small" data-action="home-edit">Fertig</button></div></div>
+      <div class="chips">${Object.keys(HOUSE_CATS).map(k => `<button class="chipbtn ${k === houseCat ? 'active' : ''}" data-action="home-cat" data-v="${k}">${HOUSE_CATS[k]}</button>`).join('')}</div>
+      <div class="card stuff">${av.length ? av.map(x => `<button class="stuffbtn" data-action="home-add" data-kind="${houseCat}" data-ref="${x.ref}" aria-label="${esc(houseName({ kind: houseCat, ref: x.ref }))} aufstellen">${x.n > 1 ? `<span class="count">×${x.n}</span>` : ''}<span class="pic">${houseIcon(houseCat, x.ref, 44)}</span><span>${esc(houseName({ kind: houseCat, ref: x.ref }))}</span></button>`).join('')
+        : `<div class="muted small">${{ furn: 'Alles aufgestellt. Neue Möbel gibt es im Laden.', plant: 'Keine weitere Pflanze da. Unter „Heute“ kannst du eine wachsen lassen.', item: 'Keine weiteren Fundstücke. Du findest sie beim Erledigen von Quests.', tro: 'Keine weiteren Trophäen. Es gibt sie nach Siegen in der Arena.' }[houseCat]}</div>`}</div>`;
+  }
+  // Ziehen im Zimmer (nur im Einrichten-Modus, damit man sonst normal scrollen kann)
+  function roomPoint(e) {
+    const m = $('#room').getScreenCTM().inverse();
+    return [e.clientX * m.a + m.e, e.clientY * m.d + m.f];
+  }
+  document.addEventListener('pointerdown', (e) => {
+    const room = houseEdit && !houseDrag && e.isPrimary && e.target.closest && e.target.closest('#room');
+    if (!room) return;
+    const g = e.target.closest('[data-pid]');
+    if (!g) { if (houseSel) { houseSel = ''; render(); } return; }
+    e.preventDefault();
+    const list = housePlaced(), r = list.find(x => x.id === g.dataset.pid);
+    if (!r) return;
+    const pt = roomPoint(e), own = g.transform.baseVal.consolidate().matrix;
+    let a = [own.e, own.f];
+    if (r.on) { const pm = g.parentNode.transform.baseVal.consolidate().matrix; a = [a[0] + pm.e, a[1] + pm.f]; }
+    houseDrag = { id: e.pointerId, r, next: r, list, g, a, pt, moved: false };
+  });
+  document.addEventListener('pointermove', (e) => {
+    const d = houseDrag;
+    if (!d || e.pointerId !== d.id) return;
+    const pt = roomPoint(e), dx = pt[0] - d.pt[0], dy = pt[1] - d.pt[1];
+    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    if (!d.moved) { d.moved = true; $('#room').appendChild(d.g); d.g.classList.add('drag'); }
+    const x = d.a[0] + dx, y = d.a[1] + dy;
+    const s = d.r.kind === 'furn' ? null : HO.nearSlot(d.list, d.r, x, y);
+    d.next = s ? { ...d.r, on: s.on, slot: s.slot } : HO.place(d.r, x, y);
+    const q = s ? [s.x, s.y] : HO.anchor(d.next);
+    d.g.setAttribute('transform', `translate(${q[0]} ${q[1]})`);
+    if (HO.isWall(d.r)) d.g.querySelector('g').setAttribute('transform', d.next.flip ? 'scale(-1 1)' : 'scale(1 1)');
+  });
+  const endDrag = (e) => {
+    const d = houseDrag;
+    if (!d || e.pointerId !== d.id) return;
+    houseDrag = null;
+    houseSel = d.r.id;
+    if (d.moved && e.type === 'pointerup') { saveSpot(d.next); commit(); } else render();
+  };
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+
+  function buyFurniture(id) {
+    const it = HO.FURN[id];
+    if (!it) return;
+    const { coins } = totals();
+    if (coins < it.price) { toast(`Noch ${it.price - coins} 🪙 bis dahin`, 'Du schaffst das!'); return; }
+    put('furniture', { id: uid(), itemId: id, ts: now(), cost: it.price, source: 'shop' });
+    commit();
+    toast(`${it.n} gekauft ✓`, 'Aufstellen kannst du es unter Sammlung → Zuhause.');
+  }
 
   // -------------------------------------------------------------------
   //  Arena: Charakter, Begleiter, Werte und Kämpfe (Logik in arena.js)
@@ -723,6 +913,7 @@
   function optionsCard() {
     return `<h2 class="section">Zusatzfunktionen</h2><div class="card">
       <label class="switch"><input type="checkbox" id="p-meals" ${mealsOn() ? 'checked' : ''}><span>Mahlzeiten-Punkte auf „Heute“</span></label>
+      <label class="switch"><input type="checkbox" id="p-drinks" ${drinksOn() ? 'checked' : ''}><span>Trinken eintragen und Pflanzen wachsen lassen</span></label>
       <label class="switch"><input type="checkbox" id="p-pay" ${state.settings.mealPayEnabled ? 'checked' : ''}><span>Mahlzeiten mit ${MEAL_PAY_COST} Münzen ausgleichen können (der Bonus gilt dann trotzdem)</span></label>
       <label class="switch"><input type="checkbox" id="p-meds" ${medsOn() ? 'checked' : ''}><span>XP-Bonus ×${fmtMult(MED_FACTOR)} nach der Einnahme von Medikamenten</span></label>
       <p class="hint">Alles lässt sich jederzeit ein- und ausschalten. Wenn etwas mal ausfällt, kostet das nichts.</p>
@@ -743,7 +934,8 @@
     const spent = alive('purchases').reduce((a, p) => a + (p.cost || 0), 0) +
       alive('meals').reduce((a, m) => a + (m.cost || 0), 0) +
       alive('gear').reduce((a, g) => a + (g.cost || 0), 0) +
-      alive('potions').reduce((a, p) => a + (p.cost || 0), 0);
+      alive('potions').reduce((a, p) => a + (p.cost || 0), 0) +
+      alive('furniture').reduce((a, x) => a + (x.cost || 0), 0);
     return { xp, coins: Math.max(0, earned - spent), comps };
   }
   // Level 1→2 braucht 75 XP, danach jeweils 25 XP mehr pro Stufe.
@@ -859,6 +1051,17 @@
       c.dropId = drop.id;
       events.push({ kind: 'item', item });
     }
+    // Manchmal liegt ein Möbelstück dabei, das noch fehlt
+    if (HO && Math.random() < (DROP_CHANCE[q.difficulty] ?? 0.1) * FURN_SHARE) {
+      const open = Object.values(HO.FURN).filter(x => furnCount(x.id) === 0);
+      const weights = { common: 6, rare: 3, epic: 1 };
+      const pot = open.flatMap(x => Array(weights[x.r]).fill(x));
+      if (pot.length) {
+        const it = pick(pot);
+        c.furnId = put('furniture', { id: uid(), itemId: it.id, ts, cost: 0, source: 'quest' }).id;
+        events.push({ kind: 'furn', furn: it });
+      }
+    }
     put('completions', c);
     const after = levelInfo(totals().xp).level;
     for (let L = before + 1; L <= after; L++) {
@@ -887,6 +1090,7 @@
     if (!c) return;
     remove('completions', c.id);
     if (c.dropId) remove('drops', c.dropId);
+    if (c.furnId) remove('furniture', c.furnId);
     commit();
     toast('Rückgängig gemacht');
   }
@@ -939,9 +1143,10 @@
   // -------------------------------------------------------------------
   let tab = 'today';
   let questFilter = 'all';
-  let collectionView = 'ach';
+  let collectionView = 'home';
 
   function render() {
+    if (houseDrag) { renderHero(); return; } // nicht mitten im Ziehen neu zeichnen
     renderHero();
     const v = $('#view');
     const fn = { today: viewToday, quests: viewQuests, arena: viewArena, rewards: viewRewards, collection: viewCollection, profile: viewProfile }[tab];
@@ -1143,6 +1348,11 @@
           <button class="btn small ${own || coins < it.price ? 'secondary' : ''}" data-action="buy-gear" data-id="${it.id}" ${own ? 'disabled' : ''}>${own ? 'Im Besitz' : it.price + ' ' + coin}</button></div>`;
       }).join('');
     });
+    if (HO) {
+      html += `<h2 class="section">Möbel</h2>` + Object.values(HO.FURN).map(it => `<div class="card row shopitem"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
+          <div class="grow"><b>${it.n}</b> <small class="muted">im Besitz: ${furnCount(it.id)}</small><div class="muted small">${it.d}</div></div>
+          <button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="buy-furn" data-id="${it.id}">${it.price} ${coin}</button></div>`).join('');
+    }
     html += `<details class="card" style="margin-top:18px"><summary>Eigene Belohnungen (optional)</summary>${viewMyRewards()}<button class="btn small secondary" data-action="new-reward">Belohnung anlegen</button></details>`;
     return html;
   }
@@ -1157,10 +1367,12 @@
     const found = Object.keys(counts).length;
     const tro = trophyCounts();
     let html = `<div class="chips" style="margin-top:18px">
+      <button class="chipbtn ${collectionView === 'home' ? 'active' : ''}" data-action="cview" data-v="home">🏡 Zuhause</button>
       <button class="chipbtn ${collectionView === 'ach' ? 'active' : ''}" data-action="cview" data-v="ach">🏆 Erfolge ${unlocked}/${ACHIEVEMENTS.length}</button>
       <button class="chipbtn ${collectionView === 'items' ? 'active' : ''}" data-action="cview" data-v="items">🎒 Inventar ${found}/${ITEMS.length}</button>
       ${AR ? `<button class="chipbtn ${collectionView === 'tro' ? 'active' : ''}" data-action="cview" data-v="tro">🏅 Trophäen ${Object.keys(tro).length}/${Object.keys(AR.TROPHIES).length}</button>` : ''}
     </div><div style="height:12px"></div>`;
+    if (collectionView === 'home') return html + viewHome();
     if (collectionView === 'ach') {
       html += `<div class="grid">` + ACHIEVEMENTS.map(a => {
         const u = state.achievements[a.id] && !state.achievements[a.id].deleted;
@@ -1230,12 +1442,9 @@
     }
     html += `</div>`;
 
-    // Verlauf
-    const recent = alive('completions').sort((a, b) => b.ts - a.ts).slice(0, 20);
-    if (recent.length) {
-      html += `<h2 class="section">Verlauf</h2><div class="card">` + recent.map(c =>
-        `<div class="list-item"><span>${srcIcon(c.source)}</span><span class="grow">${esc(c.title)}</span><span class="xp small">+${c.xp}</span><span class="muted small">${fmtTs(c.ts)}</span></div>`).join('') + `</div>`;
-    }
+    // Questbuch: Übersicht über Quests und Kämpfe
+    html += `<h2 class="section">Mein Questbuch</h2><button class="card bookcard" data-action="book"><span>${ico('item', 'book', 64) || '📖'}</span>
+      <span class="grow"><b>Buch aufschlagen</b><span class="muted small">Was du wann geschafft hast und wie oft</span></span></button>`;
 
     html += `<h2 class="section">Sicherung</h2><div class="card">
       <div class="row" style="gap:8px; flex-wrap:wrap">
@@ -1253,6 +1462,86 @@
   // -------------------------------------------------------------------
   let modalOpen = false;
   const eventQueue = [];
+
+  // Das Questbuch: nach Quest, nach Tag oder nach Kampf. Einträge lassen sich ausblenden,
+  // XP, Münzen und Trophäen bleiben dabei erhalten (sie werden aus den Datensätzen berechnet).
+  const inBook = (x) => !x.hidden && (x.ts || 0) > (state.settings.bookFrom || 0);
+  const bookQuests = () => {
+    const m = new Map();
+    alive('completions').filter(inBook).sort((a, b) => b.ts - a.ts).forEach(c => {
+      const k = c.questId || c.title;
+      if (!m.has(k)) m.set(k, { key: k, title: c.title, type: c.type, source: c.source, list: [] });
+      m.get(k).list.push(c);
+    });
+    return [...m.values()];
+  };
+  const fmtDay = (k) => parseKey(k).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  function openBook(view = 'quests', month = today().slice(0, 7), quest = '') {
+    const X = (kind, id) => `<button class="bx" data-hide="${kind}" data-id="${id}" aria-label="Eintrag ausblenden">✕</button>`;
+    const btn = (v, l) => `<button class="chipbtn ${view === v ? 'active' : ''}" data-view="${v}">${l}</button>`;
+    const step = (n) => { const [y, m] = month.split('-').map(Number); return dateKey(new Date(y, m - 1 + n, 1)).slice(0, 7); };
+    const pager = `<div class="bookpager"><button class="btn small secondary" data-month="${step(-1)}" aria-label="Vorheriger Monat">‹</button>
+      <b>${parseKey(month + '-01').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</b>
+      <button class="btn small secondary" data-month="${step(1)}" aria-label="Nächster Monat" ${month >= today().slice(0, 7) ? 'disabled' : ''}>›</button></div>`;
+    const empty = (t) => `<p class="muted small center">${t}</p>`;
+    let page = '';
+    const q = quest && bookQuests().find(x => x.key === quest);
+    if (view === 'quests' && q) {
+      const show = q.list.slice(0, 200);
+      page = `<button class="linkbtn small" data-back="1">‹ Alle Quests</button><h4>${esc(q.title)}</h4>
+        <p class="booksum"><b>${q.list.length} ×</b> geschafft${q.list.length > 1 ? `, zum ersten Mal am ${fmtDay(q.list[q.list.length - 1].date)}` : ''}</p>
+        ${show.map(c => `<div class="bl"><span class="grow">${fmtDay(c.date)}</span><span class="muted small">${fmtClock(c.ts)}</span>${X('completions', c.id)}</div>`).join('')}
+        ${q.list.length > 200 ? empty(`und ${q.list.length - 200} frühere`) : ''}
+        <button class="linkbtn small" data-hidequest="1" style="margin-top:10px">Alle Einträge dieser Quest ausblenden</button>`;
+    } else if (view === 'quests') {
+      const all = bookQuests();
+      page = [['daily', 'Tägliche Quests'], ['weekly', 'Wöchentliche Quests'], ['once', 'Einmalige Quests']].map(([t, l]) => {
+        const qs = all.filter(x => (x.type || 'once') === t);
+        if (t !== 'once') qs.sort((a, b) => b.list.length - a.list.length);
+        return qs.length ? `<h4>${l}</h4>` + qs.map(x => `<button class="bl" data-quest="${esc(x.key)}"><span>${srcIcon(x.source)}</span><span class="grow">${esc(x.title)}<small>zuletzt ${fmtDay(x.list[0].date)}</small></span><b>${x.list.length} ×</b></button>`).join('') : '';
+      }).join('') || empty('Noch ist die Seite leer. Deine erste erledigte Quest landet hier.');
+    } else if (view === 'days') {
+      const days = {};
+      alive('completions').filter(c => inBook(c) && c.date.startsWith(month)).forEach(c => { (days[c.date] = days[c.date] || []).push(c); });
+      alive('restDays').forEach(x => { const k = x.date || x.id; if (k.startsWith(month) && parseKey(k).getTime() + 86400000 > (state.settings.bookFrom || 0)) days[k] = days[k] || []; });
+      page = pager + (Object.keys(days).sort().reverse().map(k => `<h4>${fmtDay(k)}</h4>` +
+        (state.restDays[k] && !state.restDays[k].deleted ? `<div class="bl"><span>${ico('ui', 'rest', 16)}</span><span class="grow">Ruhetag</span></div>` : '') +
+        days[k].sort((a, b) => b.ts - a.ts).map(c => `<div class="bl"><span>${srcIcon(c.source)}</span><span class="grow">${esc(c.title)}</span><span class="xp small">+${c.xp}</span><span class="muted small">${fmtClock(c.ts)}</span>${X('completions', c.id)}</div>`).join('')).join('') || empty('In diesem Monat steht hier nichts.'));
+    } else {
+      const fs = alive('battles').filter(b => inBook(b) && AR && AR.MONSTERS[b.mon] && dateKey(new Date(b.ts)).startsWith(month)).sort((a, b) => b.ts - a.ts);
+      const wins = fs.filter(b => b.win).length;
+      page = pager + (fs.length ? `<p class="booksum"><b>${wins}</b> ${wins === 1 ? 'Sieg' : 'Siege'} in ${fs.length} ${fs.length === 1 ? 'Kampf' : 'Kämpfen'}</p>` + fs.map(b => `<div class="bl"><span class="bmon">${window.qbMon ? window.qbMon(b.mon, 28) : ''}</span>
+        <span class="grow">${AR.MONSTERS[b.mon].name}<small>${b.win ? 'Gewonnen' : 'Tapfer geübt'}${b.coins ? ` · +${b.coins} Münzen` : ''}${b.loot ? ' · ' + esc(b.loot) : ''}</small></span>${b.trophy ? ico('tro', b.mon, 24) : ''}<span class="muted small">${fmtTs(b.ts)}</span>${X('battles', b.id)}</div>`).join('') : empty('In diesem Monat gab es keine Kämpfe.'));
+    }
+    const hidden = (state.settings.bookFrom || 0) > 0 || [...alive('completions'), ...alive('battles')].some(x => x.hidden);
+    const old = $('#modal-root .bookpage'), top = old && old.dataset.k === view + month + quest ? old.scrollTop : 0;
+    openModal(`<h3>Mein Questbuch</h3><div class="chips">${btn('quests', 'Quests')}${btn('days', 'Tage')}${btn('fights', 'Kämpfe')}</div>
+      <div class="bookpage" data-k="${esc(view + month + quest)}">${page}</div>
+      <div class="bookfoot"><button class="linkbtn small" data-clear="1">Buch leeren</button>${hidden ? '<button class="linkbtn small" data-restore="1">Ausgeblendetes zeigen</button>' : ''}</div>
+      <div class="actions"><button class="btn" data-close="1">Zuklappen</button></div>`, (el) => {
+      el.classList.add('book');
+      el.querySelector('.bookpage').scrollTop = top;
+      el.onclick = (e) => {
+        const t = e.target.closest('button');
+        if (!t) return;
+        const s = t.dataset;
+        if (s.close) closeModal();
+        else if (s.view) openBook(s.view, month);
+        else if (s.month) openBook(view, s.month);
+        else if (s.quest) openBook('quests', month, s.quest);
+        else if (s.back) openBook('quests', month);
+        else if (s.hide) { const x = state[s.hide][s.id]; if (x) { put(s.hide, { ...x, hidden: true }); commit(); } openBook(view, month, quest); }
+        else if (s.hidequest) confirmDialog('Alle Einträge dieser Quest ausblenden? XP und Münzen behältst du.', 'Ausblenden', () => {
+          q.list.forEach(c => put('completions', { ...c, hidden: true })); commit(); openBook('quests', month);
+        });
+        else if (s.clear) confirmDialog('Das ganze Buch leeren? XP, Münzen, Erfolge und Trophäen behältst du.', 'Buch leeren', () => { setSettings({ bookFrom: now() }); openBook(view, month); });
+        else if (s.restore) {
+          ['completions', 'battles'].forEach(k => alive(k).filter(x => x.hidden).forEach(x => { const { hidden, ...o } = x; put(k, o); }));
+          setSettings({ bookFrom: 0 }); openBook(view, month, quest);
+        }
+      };
+    });
+  }
 
   function openModal(html, onMount) {
     const root = $('#modal-root');
@@ -1452,6 +1741,15 @@
     } else if (ev.kind === 'ach') {
       html = `<div class="celebrate"><p>Erfolg freigeschaltet!</p><span class="big">${achIcon(ev.ach, 80)}</span>
         <h3>${esc(ev.ach.n)}</h3><p>${esc(ev.ach.d)}</p><p class="coins">+${ACH_BONUS} ${ico('ui', 'coin', 16) || '🪙'}</p></div>`;
+    } else if (ev.kind === 'furn') {
+      html = `<div class="celebrate"><p>Du hast ein Möbelstück gefunden!</p><span class="big">${ico('furn', ev.furn.id, 110)}</span>
+        <h3>${esc(ev.furn.n)}</h3><div class="rarity r-${ev.furn.r}">${RARITY[ev.furn.r].label}</div>
+        <p style="margin-top:8px">${esc(ev.furn.d)}</p><p class="muted small">Aufstellen kannst du es unter Sammlung → Zuhause.</p></div>`;
+    } else if (ev.kind === 'plant') {
+      confetti();
+      const pl = HO.PLANTS[ev.plant.kind];
+      html = `<div class="celebrate"><p>Ausgewachsen!</p><span class="big">${ico('plant', ev.plant.kind + '-5', 110)}</span>
+        <h3>${pl.n}</h3><p>${pl.d}</p><p class="muted small">Deine Pflanze findest du unter Sammlung → Zuhause. Danke, dass du dich um dich kümmerst.</p></div>`;
     } else if (ev.kind === 'reward') {
       confetti();
       html = `<div class="celebrate"><span class="big">${esc(ev.reward.emoji || '🎁')}</span>
@@ -1588,6 +1886,17 @@
       case 'pet-stat-reset': setSettings({ petAlloc: { ...(state.settings.petAlloc || {}), [currentPet()]: ZERO() } }); break;
       case 'pet-img-del': { const m = { ...(state.settings.petImg || {}) }; delete m[currentPet()]; setSettings({ petImg: m }); break; }
       case 'med-undo': remove('meds', id); commit(); toast('Eintrag entfernt'); break;
+      case 'seed': plantSeed(t.dataset.kind); break;
+      case 'drink': addDrink(Number(t.dataset.ml)); break;
+      case 'drink-undo': undoDrink(); break;
+      case 'home': tab = 'collection'; collectionView = 'home'; render(); window.scrollTo(0, 0); break;
+      case 'home-edit': houseEdit = !houseEdit; houseSel = ''; render(); break;
+      case 'home-cat': houseCat = t.dataset.v; render(); break;
+      case 'home-add': houseAdd(t.dataset.kind, t.dataset.ref); break;
+      case 'home-turn': houseTurn(); break;
+      case 'home-store': houseStore(); break;
+      case 'buy-furn': buyFurniture(id); break;
+      case 'book': openBook(); break;
       case 'export': exportData(); break;
       case 'sync-now': syncNow(); break;
       case 'password': passwordDialog(); break;
@@ -1613,6 +1922,7 @@
       state.settings = { ...state.settings, [key]: e.target.checked, updatedAt: now() };
       commit();
     }
+    if (e.target.id === 'p-drinks') setSettings({ drinksEnabled: e.target.checked });
     if (e.target.id === 'p-daystart') { setSettings({ dayStart: Number(e.target.value) }); lastDay = today(); }
     if (e.target.id === 'import-file') importData(e.target.files[0]);
   });
