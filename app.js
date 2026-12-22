@@ -402,24 +402,47 @@
   // -------------------------------------------------------------------
   let houseEdit = false, houseSel = '', houseCat = 'furn', houseDrag = null, houseView = 0; // houseView: Vierteldrehungen des Zimmers
   const START_SHELF = { id: 'start-shelf', kind: 'furn', ref: 'shelf', u: 2.5, v: 0, dir: 0 }; // das erste Regal gehört allen
+  const HOME_PET = 'home-pet';
   const HOUSE_CATS = { furn: 'Möbel', plant: 'Pflanzen', item: 'Fundstücke', tro: 'Trophäen' };
+  const LOOK_CATS = { wall: 'Tapeten', floor: 'Böden' };
+  const lookOwned = (id) => !!HO.LOOKS[id] && (!HO.LOOKS[id].price || alive('furniture').some(x => x.itemId === id));
+  const lookNow = (kind) => { const id = state.settings[kind === 'wall' ? 'roomWall' : 'roomFloor']; return id && lookOwned(id) ? id : kind === 'wall' ? 'wall-cream' : 'floor-planks'; };
+  const useLook = (id) => setSettings({ [HO.LOOKS[id].kind === 'wall' ? 'roomWall' : 'roomFloor']: id });
+  function pickLook(id) {
+    const it = HO.LOOKS[id];
+    if (!it) return;
+    if (lookOwned(id)) { useLook(id); return; }
+    const { coins } = totals();
+    if (coins < it.price) { toast(`Noch ${it.price - coins} 🪙 bis dahin`, 'Du schaffst das!'); return; }
+    confirmDialog(`„${it.n}“ für ${it.price} 🪙 kaufen?`, 'Kaufen', () => {
+      put('furniture', { id: uid(), itemId: id, ts: now(), cost: it.price, source: 'shop' });
+      useLook(id);
+      toast(`${it.n} ✓`, 'Schon in deinem Zimmer. Ändern geht unter Sammlung → Zuhause → Einrichten.');
+    });
+  }
   const furnCount = (id) => alive('furniture').filter(x => x.itemId === id).length + (id === 'shelf' ? 1 : 0);
   function houseOwned(kind) { // { ref: Anzahl }
     if (kind === 'plant') return Object.fromEntries(plantsSorted().map(p => [p.id, 1]));
     if (kind === 'tro') return trophyCounts();
     const out = {};
     if (kind === 'furn') Object.keys(HO.FURN).forEach(id => { const n = furnCount(id); if (n) out[id] = n; });
-    else alive('drops').forEach(d => { if (ITEM_BY_ID[d.itemId]) out[d.itemId] = (out[d.itemId] || 0) + 1; });
+    else {
+      alive('drops').forEach(d => { if (ITEM_BY_ID[d.itemId]) out[d.itemId] = (out[d.itemId] || 0) + 1; });
+      ownedPets().forEach(id => { out[id] = 1; }); // jedes Tier gibt es nur einmal
+    }
     return out;
   }
   const houseName = (r) => r.kind === 'furn' ? HO.FURN[r.ref].n : r.kind === 'tro' ? AR.TROPHIES[r.ref].n
     : r.kind === 'plant' ? HO.PLANTS[state.plants[r.ref].kind].n : PETS.includes(r.ref) ? petName(r.ref) : ITEM_BY_ID[r.ref].n;
   // Was im Zimmer steht. Sachen, die es nicht mehr gibt (z. B. nach „Rückgängig“), werden übersprungen.
   function housePlaced() {
-    const own = {}, all = alive('house');
+    const own = {}, all = alive('house').filter(r => r.id !== HOME_PET);
     if (!state.house[START_SHELF.id]) all.unshift(START_SHELF);
     Object.keys(HOUSE_CATS).forEach(k => { own[k] = { ...houseOwned(k) }; });
     const list = all.filter(r => own[r.kind] && own[r.kind][r.ref]-- > 0);
+    // Der aktuelle Gefährte wohnt immer hier. Wer noch keinen Platz für ihn ausgesucht hat, findet ihn auf dem Boden.
+    const pet = currentPet(), spot = state.house[HOME_PET];
+    if (!list.some(r => r.kind === 'item' && r.ref === pet)) list.push({ ...(spot && !spot.deleted ? spot : HO.freeSpot(list)), id: HOME_PET, kind: 'item', ref: pet });
     // Steht das Möbel nicht mehr da, kommt die Sache darauf auf den Boden
     return list.map(r => r.on && !list.some(x => x.id === r.on) ? { ...r, on: undefined, slot: undefined } : r);
   }
@@ -464,19 +487,23 @@
   function viewHome() {
     if (!HO || !AR) return '<div class="card empty">Das Zimmer konnte nicht geladen werden.</div>';
     const list = houseShown(), sel = houseEdit && list.find(r => r.id === houseSel);
-    let html = `<div class="room ${houseEdit ? 'edit' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)), houseView)}
+    let html = `<div class="room ${houseEdit ? 'edit' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)), houseView, { wall: lookNow('wall').slice(5), floor: lookNow('floor').slice(6), asleep: petAsleep(), tap: !houseEdit })}
       <button class="roomturn l" data-action="home-view" data-n="3" aria-label="Zimmer nach links drehen">↺</button>
       <button class="roomturn r" data-action="home-view" data-n="1" aria-label="Zimmer nach rechts drehen">↻</button></div>`;
     if (!houseEdit) {
       return html + `<div class="center"><button class="btn" data-action="home-edit">Einrichten</button></div>
-        <p class="hint center">Hier ist Platz für deine Pflanzen, Möbel, Fundstücke und Trophäen. Möbel gibt es im Laden oder manchmal nach einer Quest.</p>`;
+        <p class="hint center">Tippe deinen Gefährten ruhig mal an. Möbel, Tapeten und Böden gibt es im Laden, Möbel manchmal auch nach einer Quest.</p>`;
     }
-    const av = houseAvailable(houseCat);
+    const look = LOOK_CATS[houseCat], av = look ? [] : houseAvailable(houseCat);
+    const looks = look && Object.values(HO.LOOKS).filter(x => x.kind === houseCat).map(x => {
+      const on = lookNow(houseCat) === x.id, own = lookOwned(x.id);
+      return `<button class="stuffbtn${on ? ' on' : ''}" data-action="home-look" data-id="${x.id}" aria-pressed="${on}" aria-label="${esc(x.n)}${own ? '' : `, ${x.price} Münzen`}">${own ? '' : `<span class="count">${x.price} 🪙</span>`}<span class="pic">${ico('look', x.id, 54)}</span><span>${esc(x.n)}</span></button>`;
+    }).join('');
     return html + `<div class="card"><div class="row roombar"><div class="grow small">${sel ? `<b>${esc(houseName(sel))}</b>` : '<span class="muted">Tippe etwas an oder zieh es an seinen Platz.</span>'}</div>
-        ${sel ? `${sel.kind === 'furn' ? '<button class="btn small secondary" data-action="home-turn">Drehen</button>' : ''}<button class="btn small secondary" data-action="home-store">Wegräumen</button>` : ''}
+        ${sel ? `${sel.kind === 'furn' ? '<button class="btn small secondary" data-action="home-turn">Drehen</button>' : ''}${sel.kind === 'item' && sel.ref === currentPet() ? '' : '<button class="btn small secondary" data-action="home-store">Wegräumen</button>'}` : ''}
         <button class="btn small" data-action="home-edit">Fertig</button></div></div>
-      <div class="chips">${Object.keys(HOUSE_CATS).map(k => `<button class="chipbtn ${k === houseCat ? 'active' : ''}" data-action="home-cat" data-v="${k}">${HOUSE_CATS[k]}</button>`).join('')}</div>
-      <div class="card stuff">${av.length ? av.map(x => `<button class="stuffbtn" data-action="home-add" data-kind="${houseCat}" data-ref="${x.ref}" aria-label="${esc(houseName({ kind: houseCat, ref: x.ref }))} aufstellen">${x.n > 1 ? `<span class="count">×${x.n}</span>` : ''}<span class="pic">${houseIcon(houseCat, x.ref, 44)}</span><span>${esc(houseName({ kind: houseCat, ref: x.ref }))}</span></button>`).join('')
+      <div class="chips">${Object.entries({ ...HOUSE_CATS, ...LOOK_CATS }).map(([k, n]) => `<button class="chipbtn ${k === houseCat ? 'active' : ''}" data-action="home-cat" data-v="${k}">${n}</button>`).join('')}</div>
+      <div class="card stuff">${looks ? looks : av.length ? av.map(x => `<button class="stuffbtn" data-action="home-add" data-kind="${houseCat}" data-ref="${x.ref}" aria-label="${esc(houseName({ kind: houseCat, ref: x.ref }))} aufstellen">${x.n > 1 ? `<span class="count">×${x.n}</span>` : ''}<span class="pic">${houseIcon(houseCat, x.ref, 44)}</span><span>${esc(houseName({ kind: houseCat, ref: x.ref }))}</span></button>`).join('')
         : `<div class="muted small">${{ furn: 'Alles aufgestellt. Neue Möbel gibt es im Laden.', plant: 'Keine weitere Pflanze da. Unter „Heute“ kannst du eine wachsen lassen.', item: 'Keine weiteren Fundstücke. Du findest sie beim Erledigen von Quests.', tro: 'Keine weiteren Trophäen. Es gibt sie nach Siegen in der Arena.' }[houseCat]}</div>`}</div>`;
   }
   // Ziehen im Zimmer (nur im Einrichten-Modus, damit man sonst normal scrollen kann)
@@ -519,6 +546,39 @@
   };
   document.addEventListener('pointerup', endDrag);
   document.addEventListener('pointercancel', endDrag);
+
+  // Tiere im Zimmer: nachts schlafen sie, sonst reagieren sie aufs Antippen. Nur zum Freuen, ohne Punkte.
+  const petAsleep = () => { const h = new Date().getHours(); return h >= 22 || h < 6; };
+  const PET_LINES = {
+    fox: ['schnurrt.', 'reibt den Kopf an deiner Hand.', 'zeigt dir den Bauch. Ein großer Vertrauensbeweis.', 'blinzelt dich langsam an.'],
+    owl: ['plustert sich zufrieden auf.', 'macht leise „Schuhu“.', 'dreht den Kopf einmal fast ganz herum.', 'nickt dir weise zu.'],
+    dragon: ['pustet ein winziges Rauchwölkchen.', 'wackelt mit den Flügeln.', 'brummt vor Freude.', 'will dir unbedingt einen Stein schenken.'],
+    unicorn: ['schüttelt glitzernd die Mähne.', 'stupst dich sanft an.', 'wiehert ganz leise.', 'tänzelt auf der Stelle.']
+  };
+  const PET_TALK = ['freut sich, dass du da bist.', 'findet es hier richtig gemütlich.', 'ist gern bei dir, auch an ruhigen Tagen.'];
+  let petLine = '';
+  function petTap(g) {
+    const id = g.dataset.pet, room = g.closest('.room'), body = g.querySelector('.petbody');
+    if (!PET_LINES[id] || !room) return;
+    let line = 'schläft tief und fest. Pssst.';
+    if (!petAsleep()) {
+      const pool = [...PET_LINES[id], ...PET_TALK];
+      if (alive('completions').some(c => c.date === today())) pool.push('hat gesehen, was du heute geschafft hast. Stark!');
+      const rest = pool.filter(x => x !== petLine);
+      line = rest[Math.floor(Math.random() * rest.length)];
+      body.classList.remove('hop'); void body.getBoundingClientRect(); body.classList.add('hop');
+    }
+    petLine = line;
+    room.querySelectorAll('.petsay').forEach(x => x.remove());
+    const say = document.createElement('div'), a = room.getBoundingClientRect(), b = body.getBoundingClientRect();
+    say.className = 'petsay'; say.setAttribute('role', 'status');
+    say.textContent = petName(id) + ' ' + line;
+    room.appendChild(say);
+    const w = say.offsetWidth, x = b.left + b.width / 2 - a.left;
+    say.style.left = Math.max(8, Math.min(a.width - w - 8, x - w / 2)) + 'px';
+    say.style.top = Math.max(0, b.top - a.top - say.offsetHeight - 10) + 'px';
+    setTimeout(() => say.remove(), 3800);
+  }
 
   function buyFurniture(id) {
     const it = HO.FURN[id];
@@ -1391,6 +1451,9 @@
       html += `<h2 class="section">Möbel</h2>` + Object.values(HO.FURN).map(it => `<div class="card row shopitem"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
           <div class="grow"><b>${it.n}</b> <small class="muted">im Besitz: ${furnCount(it.id)}</small><div class="muted small">${it.d}</div></div>
           <button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="buy-furn" data-id="${it.id}">${it.price} ${coin}</button></div>`).join('');
+      html += `<h2 class="section">Tapeten und Böden</h2>` + Object.values(HO.LOOKS).filter(it => it.price).map(it => `<div class="card row shopitem"><div class="gplate r-${it.r}">${ico('look', it.id, 50)}</div>
+        <div class="grow"><b>${esc(it.n)}</b><div class="muted small">${esc(it.d)}</div></div>
+        ${lookOwned(it.id) ? '<span class="muted small">gehört dir ✓</span>' : `<button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="home-look" data-id="${it.id}">${it.price} ${coin}</button>`}</div>`).join('');
     }
     html += `<details class="card" style="margin-top:18px"><summary>Eigene Belohnungen (optional)</summary>${viewMyRewards()}<button class="btn small secondary" data-action="new-reward">Belohnung anlegen</button></details>`;
     return html;
@@ -2045,6 +2108,8 @@
       case 'home-turn': houseTurn(); break;
       case 'home-store': houseStore(); break;
       case 'buy-furn': buyFurniture(id); break;
+      case 'home-look': pickLook(id); break;
+      case 'pet-tap': petTap(t); break;
       case 'book': openBook(); break;
       case 'export': exportData(); break;
       case 'sync-now': syncNow(); break;

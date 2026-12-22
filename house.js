@@ -35,9 +35,34 @@
   f('armchair', 'Ohrensessel', 'rare', 140, 'Hier darfst du einfach sitzen.');
   f('bed', 'Kuschelbett', 'rare', 180, 'Mit Sternen auf der Decke.');
   f('fireplace', 'Kamin', 'epic', 260, 'Knistert, wenn man genau hinhört.');
+  f('garland', 'Wimpelkette', 'common', 50, 'Heute ist ein guter Tag zum Feiern.');
+  f('stool', 'Hocker', 'common', 50, 'Klein, aber immer für dich da.');
+  f('basket', 'Kuschelkorb', 'common', 70, 'Der Lieblingsplatz für deinen Gefährten.');
+  f('board', 'Wandbrett', 'common', 80, 'Zwei Plätze für besonders Schönes.');
+  f('mirror', 'Goldspiegel', 'common', 90, 'Zeigt dir jemanden, der das gut macht.');
+  f('desk', 'Schreibtisch', 'rare', 150, 'Für große Pläne und kleine Notizen.');
+  f('aquarium', 'Aquarium', 'rare', 160, 'Zwei Fische, die es nie eilig haben.');
+  f('clock', 'Standuhr', 'rare', 170, 'Tickt in deinem Tempo.');
+  f('piano', 'Klavier', 'epic', 240, 'Kennt ein Lied für jede Stimmung.');
+
+  // Tapeten und Böden. price 0 = gehört allen von Anfang an
+  var LOOKS = {};
+  function lk(id, n, r, price, d) { LOOKS[id] = { id: id, kind: id.split('-')[0], n: n, r: r, price: price, d: d }; }
+  lk('wall-cream', 'Cremeweiß', 'common', 0, 'Schlicht und warm.');
+  lk('wall-stripes', 'Beerenstreifen', 'common', 80, 'Wie in einem kleinen Café.');
+  lk('wall-leaves', 'Blätterranken', 'common', 90, 'Ein bisschen Wald für drinnen.');
+  lk('wall-flowers', 'Blümchen', 'common', 90, 'Hier ist immer Frühling.');
+  lk('wall-castle', 'Burgmauer', 'rare', 130, 'Fest gebaut, für ruhige Nächte.');
+  lk('wall-stars', 'Sternenhimmel', 'rare', 150, 'Zum Träumen, auch am Tag.');
+  lk('floor-planks', 'Holzdielen', 'common', 0, 'Knarzen nur ganz leise.');
+  lk('floor-dark', 'Dunkle Dielen', 'common', 80, 'Gemütlich wie in der Taverne.');
+  lk('floor-checker', 'Schachbrett', 'common', 100, 'Du bist am Zug.');
+  lk('floor-stones', 'Steinplatten', 'rare', 110, 'Im Sommer angenehm kühl.');
+  lk('floor-moss', 'Moosboden', 'rare', 140, 'Barfuß am schönsten.');
 
   var N = 7, WALL = 132, SIZE = { item: 34, tro: 34, plant: 48 };
   var geo = function (id) { return window.qbRaw('furn', id); };
+  var isPet = function (r) { return r.kind === 'item' && !!window.qbRaw('pet', r.ref); };
   var isWall = function (r) { return r.kind === 'furn' && geo(r.ref).wall; };
   var p = function (u, v) { return [(u - v) * 25, (u + v) * 12.5]; };
   var clamp = function (x, a, b) { return Math.min(b, Math.max(a, x)); };
@@ -93,7 +118,7 @@
   }
   // Abstellplätze auf Möbeln in Bildkoordinaten (null = von hinten nicht zu sehen)
   function slots(r) {
-    if (r.kind !== 'furn') return [];
+    if (r.kind !== 'furn' || hiddenWall(r)) return [];
     var a = anchor(r);
     return side(r).slots.map(function (s) { return s && { x: a[0] + (mirrored(r) ? -s[0] : s[0]), y: a[1] + s[1], size: s[2] }; });
   }
@@ -107,6 +132,23 @@
     var best = null, bd = 17;
     freeSlots(list, r.id).forEach(function (s) { var d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; best = s; } });
     return best;
+  }
+
+  // Freier Platz auf dem Boden, möglichst weit vorn in der Mitte
+  function freeSpot(list) {
+    var best = null, bd = 99;
+    var blocked = function (u, v) {
+      return list.some(function (r) {
+        if (r.on || isWall(r) || r.ref === 'rug') return false;
+        var s = foot(r), e = s[0] ? 0.45 : 0.8;
+        return u > r.u - e && u < r.u + s[0] + e && v > r.v - e && v < r.v + s[1] + e;
+      });
+    };
+    for (var u = 0.75; u <= 6.25; u += 0.5) for (var v = 0.75; v <= 6.25; v += 0.5) {
+      var d = Math.hypot(u - 4.25, v - 4.25);
+      if (d < bd && !blocked(u, v)) { bd = d; best = { u: u, v: v }; }
+    }
+    return best || { u: 4.25, v: 4.25 };
   }
 
   // Zeichenreihenfolge: von hinten nach vorn
@@ -123,17 +165,21 @@
     return out;
   }
 
-  function small(r, size, stageOf) {
-    var g = window.qbRaw(r.kind, r.kind === 'plant' ? stageOf(r.ref) : r.ref);
+  function small(r, size, stageOf, asleep) {
+    var pet = isPet(r), g = pet ? window.qbRaw('pet', r.ref) : window.qbRaw(r.kind, r.kind === 'plant' ? stageOf(r.ref) : r.ref);
+    if (pet) g = { vb: g.vb, s: '<g class="petbody' + (asleep ? ' asleep' : '') + '">' + (asleep ? g.asleep : g.s) + '</g>' + (asleep ? '<text class="zzz" x="52" y="24">z</text><text class="zzz b" x="60" y="12">z</text>' : '') };
     return g ? '<ellipse cx="0" cy="0" rx="' + size * 0.3 + '" ry="' + size * 0.12 + '" opacity=".22"/><rect x="' + -size / 2 + '" y="' + (3 - size) + '" width="' + size + '" height="' + size + '" fill="transparent"/>' +
       '<svg x="' + -size / 2 + '" y="' + (3 - size) + '" width="' + size + '" height="' + size + '" viewBox="' + g.vb + '" overflow="visible">' + g.s + '</svg>' : '';
   }
   // list: Einträge { id, kind, ref, u, v, dir, z, on, slot } in der gezeigten Ansicht; stageOf(pflanzenId) → "sunflower-3"; label(r) → Name
+  // look: { wall, floor (Muster), asleep (Tiere schlafen), tap (Tiere lassen sich antippen) }
   // view: Vierteldrehungen des Zimmers. Dielen, Fenster (Wand 1) und Tür (Wand 3) drehen mit.
-  function background(view) {
+  function background(view, look) {
     var q = window.qbRaw('room');
     var turn = (view % 2 ? 'scale(-1 1) ' : '') + (view > 1 ? 'rotate(180 0 ' + N * 12.5 + ')' : '');
-    return q.edge + '<g transform="' + turn + '">' + q.floor + '</g>' + q.walls + fixed(view, false);
+    var paper = q.papers[look.wall] || q.papers.cream;
+    return q.edge + '<g transform="' + turn + '">' + (q.floors[look.floor] || q.floors.planks) + '</g>' +
+      '<g transform="matrix(-1 .5 0 1 0 -132)">' + paper + '</g><g transform="matrix(1 .5 0 1 0 -132)">' + paper + '<path d="M0 0h175v132H0z" fill="#2b1204" opacity=".15"/></g>' + q.frame + fixed(view, false);
   }
   // Fenster und Tür: innen an den hinteren Wänden oder (front) von außen an den vorderen, dann vor allen Möbeln
   function fixed(view, front) {
@@ -144,24 +190,25 @@
       return '<g class="' + (front ? 'outer' : 'inner') + '"' + (d % 2 ? ' transform="scale(-1 1)"' : '') + '>' + q[x[0] + (front ? 'Back' : '')] + '</g>';
     }).join('');
   }
-  function scene(list, sel, stageOf, label, view) {
+  function scene(list, sel, stageOf, label, view, look) {
+    look = look || {};
     var by = {}; list.forEach(function (r) { by[r.id] = r; });
     var top = list.filter(function (r) { return !r.on || !by[r.on]; });
     function draw(r, x, y, size) {
       var part = function (s) { return '<g' + (mirrored(r) ? ' transform="scale(-1 1)"' : '') + '>' + s + '</g>'; };
-      var inner = r.kind === 'furn' ? part(side(r).s) : small(r, size, stageOf);
+      var inner = r.kind === 'furn' ? part(side(r).s) : small(r, size, stageOf, look.asleep);
       if (r.kind === 'furn') {
         var sl = side(r).slots;
         list.filter(function (k) { return k.on === r.id && sl[k.slot]; }).sort(function (a, b) { return sl[a.slot][1] - sl[b.slot][1]; })
-          .forEach(function (k) { var s = sl[k.slot]; inner += draw(k, mirrored(r) ? -s[0] : s[0], s[1], k.kind === 'plant' && s[2] > 30 ? 42 : s[2]); });
+          .forEach(function (k) { var s = sl[k.slot]; inner += draw(k, mirrored(r) ? -s[0] : s[0], s[1], s[2] > 30 && (k.kind === 'plant' || isPet(k)) ? Math.max(42, s[2]) : s[2]); });
         if (side(r).over) inner += part(side(r).over);
       }
-      return '<g class="pl' + (r.id === sel ? ' sel' : '') + '" data-pid="' + r.id + '" transform="translate(' + x + ' ' + y + ')"><title>' + label(r) + '</title>' + inner + '</g>';
+      return '<g class="pl' + (r.id === sel ? ' sel' : '') + '" data-pid="' + r.id + '"' + (look.tap && isPet(r) ? ' data-action="pet-tap" data-pet="' + r.ref + '"' : '') + ' transform="translate(' + x + ' ' + y + ')"><title>' + label(r) + '</title>' + inner + '</g>';
     }
     var html = '';
-    top.filter(function (r) { return isWall(r) && !hiddenWall(r); }).concat(order(top.filter(function (r) { return !isWall(r); }))).forEach(function (r) { var a = anchor(r); html += draw(r, a[0], a[1], SIZE[r.kind]); });
-    return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Zimmer">' + background(view || 0) + html + fixed(view || 0, true) + '</svg>';
+    top.filter(function (r) { return isWall(r) && !hiddenWall(r); }).concat(order(top.filter(function (r) { return !isWall(r); }))).forEach(function (r) { var a = anchor(r); html += draw(r, a[0], a[1], isPet(r) ? 54 : SIZE[r.kind]); });
+    return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Zimmer">' + background(view || 0, look) + html + fixed(view || 0, true) + '</svg>';
   }
 
-  window.QB_HOUSE = { STEPS: STEPS, DAY_CAP: DAY_CAP, PLANTS: PLANTS, FURN: FURN, growth: growth, scene: scene, place: place, anchor: anchor, isWall: isWall, nearSlot: nearSlot, freeSlots: freeSlots, rot: rot, turn: turn };
+  window.QB_HOUSE = { STEPS: STEPS, DAY_CAP: DAY_CAP, PLANTS: PLANTS, FURN: FURN, LOOKS: LOOKS, freeSpot: freeSpot, growth: growth, scene: scene, place: place, anchor: anchor, isWall: isWall, nearSlot: nearSlot, freeSlots: freeSlots, rot: rot, turn: turn };
 })();

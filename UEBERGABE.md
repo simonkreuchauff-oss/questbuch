@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v18`.*
+*Stand: Version `questbuch-v19`.*
 
 ## 1. Worum es geht
 
@@ -88,7 +88,8 @@ state = {
               potion (gewählter Trank), arenaSince (Zeitstempel),
               drinksEnabled (Standard an), bookFrom (Einträge davor zeigt das Questbuch nicht),
               charBio (eigener Text, höchstens 400 Zeichen), petBio: { [petId]: Text },
-              petNames: { [petId]: eigener Name, höchstens 24 Zeichen } },
+              petNames: { [petId]: eigener Name, höchstens 24 Zeichen },
+              roomWall, roomFloor (gewählte Tapete und Boden, z. B. `wall-stars`) },
   quests (optional steps: [{ id, text, doneFor }]), completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
   meals:   { [YYYY-MM-DD-slot]: { date, slot: breakfast|lunch|dinner, ts, paid?, cost? } },
   meds:    { [id]: { ts } },
@@ -126,7 +127,9 @@ state = {
 - **Mahlzeiten:** drei Punkte pro Tag (Frühstück, Mittag, Abend). Jede Mahlzeit gibt Charakter und Begleiter **+10 % Lebenspunkte** im Kampf. Hunger ist **nur eine Anzeige** (satt unter 3 h, zufrieden unter 5 h, sonst hungrig, nachts 22–6 Uhr „ruht sich aus“) ohne Wirkung auf Werte. Optional: Mahlzeit mit 25 Münzen ausgleichen (Standard aus).
 - **Trinken und Pflanzen:** Auf „Heute“ trägt man 200, 300 oder 500 ml ein, das gießt die aktuelle Pflanze (5 Sorten). Sie wächst nach 2, dann 4, 6, 8 und 10 weiteren Litern (`STEPS`), zusammen 30 l. Pro Tag zählen höchstens 3 l fürs Wachsen (`DAY_CAP`), damit niemand für die Pflanze zu viel trinkt. Pflanzen welken nie. Abschaltbar im Profil.
 - **Zuhause** (Sammlung → Zuhause): Zimmer mit 7 × 7 Feldern und vier Wänden, in Vierteldrehungen drehbar. Zu sehen sind immer die zwei hinteren Wände, Möbel haben dafür Rückansichten (Feld `back` bei den Möbeln in `icons.js`). Ein Fenster und gegenüber eine Tür sind fest eingebaut und immer zu sehen (an den vorderen Wänden von außen, beim Einrichten durchscheinend), die Dielen drehen sich mit, so erkennt man die Blickrichtung. Gespeichert wird immer in den Koordinaten der ersten Ansicht. Möbel, Pflanzen, Fundstücke und Trophäen lassen sich im Modus „Einrichten“ frei ziehen, Kleines rastet auf Regal, Tisch, Sessel, Kamin und Truhe ein. Aufstellen kann man so viele Stücke, wie man besitzt. Das erste Regal (`start-shelf`) gehört allen.
-- **Möbel:** 10 Stück, 50–260 Münzen, mehrfach kaufbar. Nach einer Quest findet man mit 40 % der normalen Fund-Chance (`FURN_SHARE`) eins, das noch fehlt.
+- **Gefährte im Zimmer:** Der aktuelle Gefährte ist immer da (`home-pet`), weitere gefundene Tiere lassen sich dazustellen. Antippen zeigt einen freundlichen Satz, ohne Punkte. Von 22 bis 6 Uhr schlafen die Tiere.
+- **Tapeten und Böden** (`LOOKS` in `house.js`): 6 Tapeten und 5 Böden, je einer gehört allen, die anderen kosten 80–150 Münzen. Gekaufte liegen mit in `furniture` (`itemId` wie `wall-stars`), gewählt wird über `settings.roomWall` und `settings.roomFloor`.
+- **Möbel:** 19 Stück, 50–260 Münzen, mehrfach kaufbar. Nach einer Quest findet man mit 40 % der normalen Fund-Chance (`FURN_SHARE`) eins, das noch fehlt.
 - **Questbuch** (Profil): Übersicht nach Quest (mit Anzahl), nach Tag und nach Kampf. Ausgelassene Tage werden nicht gezeigt. „Ausblenden“ setzt nur `hidden: true`, „Buch leeren“ setzt `bookFrom`. XP, Münzen und Trophäen bleiben, beides lässt sich wieder einblenden. Die Datensätze selbst werden dabei nicht gelöscht.
 - **Kampfmarken:** Jede erledigte Quest gibt eine, jeder Kampf kostet eine (Zählung ab `arenaSince`). Ohne Marke ist „Kämpfen“ gesperrt. Es gibt keinen Timer.
 
@@ -162,7 +165,8 @@ state = {
 - Eigene Bilder (per Bildgenerator) für Ausrüstung, Tränke, Avatare, Fundstücke; die App zeigt ein Bild, wenn es da ist, sonst die Zeichnung
 - Ausrüstung für den Begleiter
 - Weitere Bosse, Beute-Feinschliff, Balance nach echtem Spielen
-- Mehr Möbel, weitere Zimmer, Tapeten und Böden
+- Weitere Zimmer oder ein Garten für die Pflanzen
+- Gemeinsam kämpfen (Gruppen, Wochenboss); braucht geteilte Daten mit eigenen Zugriffsregeln in Supabase
 - Wochenrückblick, Wochen-Quests „x-mal pro Woche“
 - Push-Erinnerungen (iOS ab 16.4 nur für installierte Web-Apps, braucht Supabase-Funktion)
 - Stimmungs-Check-in: nur in Absprache mit der Nutzerin
@@ -180,6 +184,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v19:** Tapeten (6) und Böden (5), neun neue Möbel, der Gefährte wohnt im Zimmer, reagiert aufs Antippen und schläft nachts.
 - **v18:** „Passwort vergessen“ mit Code per E-Mail (Schalter in `config.js`, noch aus); eigene Namen für Gefährten; Abmelden gilt nur noch für dieses Gerät.
 - **v17:** Zimmer mit festem Fenster, Tür (beide in jeder Ansicht zu sehen) und mitdrehenden Dielen; Charakter und Gefährte im Profil, beide mit eigener Beschreibung (auch in der Arena zu sehen).
 - **v16:** Trinken gießt Pflanzen (5 Sorten, 5 Schritte), isometrisches, drehbares Zuhause zum Einrichten mit 10 Möbeln, Questbuch statt Verlauf im Profil.
