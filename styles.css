@@ -497,3 +497,21 @@ label.switch input, input[type=range] { accent-color: #b8483e; }
 .d20wrap { display: grid; place-items: center; margin: 12px 0 0; }
 .d20wrap svg.roll { animation: d20 .5s ease; }
 @keyframes d20 { 0% { transform: rotate(-30deg) scale(.6); } 60% { transform: rotate(12deg) scale(1.1); } 100% { transform: none; } }
+
+/* Laden, Ausrüstung, Kampfmarken, Monsterbilder */
+.gplate { flex: none; width: 60px; height: 60px; border-radius: 14px; background: #2d1b0f; border: 3px solid var(--ink); display: grid; place-items: center; }
+.gplate.sm { width: 46px; height: 46px; border-width: 2px; }
+.gplate.r-rare { border-color: #3a86ff; } .gplate.r-epic { border-color: #9b5de5; } .gplate.r-legendary { border-color: #f4a100; }
+.shopitem .btn { min-width: 84px; }
+.eqslot { padding: 8px 0; border-bottom: 2px dotted rgba(59, 38, 22, .3); }
+.eqslot:last-of-type { border-bottom: none; }
+.eqhead { display: flex; align-items: center; gap: 10px; }
+.eqchips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+.eqchip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 12px; background: #2d1b0f; border: 2px solid var(--ink); color: var(--cream); font-size: 12px; }
+.eqchip.txt { background: #e6cf9c; color: var(--text); padding: 6px 12px; font-weight: 800; }
+.eqchip.on { border-color: #ffd36a; box-shadow: 0 0 0 2px var(--ink); }
+.eqchip.txt.on { background: #ffd36a; }
+.tokens { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 1px 10px; border-radius: 12px; border: 2px solid var(--ink); background: #ffd36a; font-size: 12px; font-weight: 800; color: var(--ink); }
+.mon-ico { overflow: hidden; }
+.mon-ico img { display: block; }
+.flog .ln.loot { justify-content: center; font-weight: 800; color: #9c3b33; text-align: center; padding-top: 4px; }

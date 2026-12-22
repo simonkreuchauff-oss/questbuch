@@ -167,7 +167,7 @@
   //  updatedAt und werden beim Löschen nur markiert (deleted), damit
   //  die Synchronisation zwischen Geräten sauber zusammenführen kann.
   // -------------------------------------------------------------------
-  const COLLECTIONS = ['quests', 'completions', 'rewards', 'purchases', 'restDays', 'achievements', 'drops', 'levelRewards', 'meals', 'meds', 'lists', 'battles'];
+  const COLLECTIONS = ['quests', 'completions', 'rewards', 'purchases', 'restDays', 'achievements', 'drops', 'levelRewards', 'meals', 'meds', 'lists', 'battles', 'gear', 'potions'];
 
   function emptyState() {
     const s = { settings: { name: '', avatar: '🧙‍♀️', updatedAt: 0 } };
@@ -331,9 +331,49 @@
   const playerLevel = () => levelInfo(totals().xp).level;
   const mealsFedToday = () => !mealsOn() ? 0 : MEAL_SLOTS.filter(s => { const m = state.meals[today() + '-' + s.id]; return m && !m.deleted; }).length;
   const pointsLeft = (c, lvl) => Math.max(0, (lvl - 1) * AR.POINTS_PER_LEVEL - sumOf(c.alloc));
-  function playerStats() {
+  function playerStats(buff) {
     const c = charOf();
-    return c ? AR.derive(c.cls, c.alloc, playerLevel(), mealsFedToday() * MEAL_HP_PCT) : null;
+    return c ? AR.derive(c.cls, c.alloc, playerLevel(), mealsFedToday() * MEAL_HP_PCT, gearBonus(), buff) : null;
+  }
+  // Kampfmarken: jede erledigte Quest gibt eine, jeder Kampf kostet eine
+  const fightTokens = () => {
+    const since = state.settings.arenaSince || 0;
+    const earned = alive('completions').filter(c => (c.ts || 0) >= since).length;
+    const used = alive('battles').filter(b => (b.ts || 0) >= since).length;
+    return Math.max(0, earned - used);
+  };
+  // Ausrüstung und Tränke
+  const gearOwned = (id) => { const g = state.gear[id]; return !!(g && !g.deleted); };
+  const equipOf = () => state.settings.equip || {};
+  function gearBonus() {
+    const b = { sta: 0, agi: 0, int: 0, str: 0 };
+    Object.values(equipOf()).forEach(id => {
+      const it = AR && AR.GEAR[id];
+      if (it && gearOwned(id)) Object.keys(it.bonus).forEach(k => { b[k] += it.bonus[k]; });
+    });
+    return b;
+  }
+  const potionCount = (id) => alive('potions').filter(p => p.potionId === id && !p.usedTs).length;
+  const selectedPotion = () => { const p = state.settings.potion; return (p && AR && AR.POTIONS[p] && potionCount(p) > 0) ? p : null; };
+  const RARITY_LABEL = { common: 'Gewöhnlich', rare: 'Selten', epic: 'Episch', legendary: 'Legendär' };
+  const bonusText = (b) => Object.keys(b).map(k => '+' + b[k] + ' ' + AR.STATS.find(s => s.id === k).label).join(' · ');
+  function buyGear(id) {
+    const it = AR.GEAR[id];
+    if (!it || gearOwned(id)) return;
+    const { coins } = totals();
+    if (coins < it.price) { toast(`Noch ${it.price - coins} 🪙 bis dahin`, 'Du schaffst das!'); return; }
+    put('gear', { id, itemId: id, ts: now(), cost: it.price, source: 'shop' });
+    commit();
+    toast(`${it.name} gekauft ✓`, 'Anlegen kannst du es in der Arena.');
+  }
+  function buyPotion(id) {
+    const p = AR.POTIONS[id];
+    if (!p) return;
+    const { coins } = totals();
+    if (coins < p.price) { toast(`Noch ${p.price - coins} 🪙 bis dahin`, 'Du schaffst das!'); return; }
+    put('potions', { id: uid(), potionId: id, ts: now(), cost: p.price });
+    commit();
+    toast(`${p.name} gekauft ✓`, 'Wähle ihn in der Arena für den nächsten Kampf.');
   }
   const ownedPets = () => PETS.filter(id => id === 'fox' || alive('drops').some(d => d.itemId === id));
   const currentPet = () => ownedPets().includes(state.settings.pet) ? state.settings.pet : 'fox';
@@ -366,7 +406,25 @@
     toast('Ausgeglichen ✓', `Der Bonus gilt trotzdem. −${MEAL_PAY_COST} 🪙`);
   }
 
-  const statRows = (stats, left, action) => AR.STATS.map(st => `<div class="statrow"><div class="grow"><b>${st.label}</b><div class="muted small">${st.hint}</div></div><b class="sv">${stats[st.id]}</b><button class="btn small" data-action="${action}" data-stat="${st.id}" ${left ? '' : 'disabled'} aria-label="${st.label} erhöhen">+</button></div>`).join('');
+  const statRows = (stats, left, action, bonus) => AR.STATS.map(st => `<div class="statrow"><div class="grow"><b>${st.label}</b><div class="muted small">${st.hint}</div></div><b class="sv">${stats[st.id]}${bonus && bonus[st.id] ? ` <small class="buff">+${bonus[st.id]}</small>` : ''}</b><button class="btn small" data-action="${action}" data-stat="${st.id}" ${left ? '' : 'disabled'} aria-label="${st.label} erhöhen">+</button></div>`).join('');
+
+  function gearSection() {
+    const eq = equipOf();
+    const slots = AR.GEAR_SLOTS.map(sl => {
+      const cur = eq[sl.id] && gearOwned(eq[sl.id]) ? AR.GEAR[eq[sl.id]] : null;
+      const owned = Object.values(AR.GEAR).filter(it => it.slot === sl.id && gearOwned(it.id));
+      return `<div class="eqslot"><div class="eqhead"><span class="gplate sm ${cur ? 'r-' + cur.r : ''}">${cur ? ico('gear', cur.id, 36) : ''}</span>
+        <div class="grow"><b>${sl.label}</b><div class="muted small">${cur ? esc(cur.name) + ' · ' + bonusText(cur.bonus) : 'noch nichts angelegt'}</div></div></div>
+        ${owned.length ? `<div class="eqchips">${owned.map(it => `<button class="eqchip ${cur && cur.id === it.id ? 'on' : ''}" data-action="equip" data-item="${it.id}" aria-label="${esc(it.name)}" title="${esc(it.name)}">${ico('gear', it.id, 30)}</button>`).join('')}</div>` : ''}</div>`;
+    }).join('');
+    const sel = selectedPotion();
+    const pots = Object.keys(AR.POTIONS).filter(id => potionCount(id) > 0);
+    return `<h2 class="section">Ausrüstung</h2><div class="card">${slots}
+      <div class="eqslot"><b>Trank für den nächsten Kampf</b>
+        <div class="eqchips"><button class="eqchip txt ${sel ? '' : 'on'}" data-action="potion-pick" data-id="">keiner</button>${pots.map(id => `<button class="eqchip ${sel === id ? 'on' : ''}" data-action="potion-pick" data-id="${id}" aria-label="${esc(AR.POTIONS[id].name)}" title="${esc(AR.POTIONS[id].name)}">${ico('pot', id, 30)}<small>×${potionCount(id)}</small></button>`).join('')}</div>
+        <div class="muted small">${sel ? esc(AR.POTIONS[sel].name) + ': ' + AR.POTIONS[sel].desc : (pots.length ? 'Wähle einen Trank, er wird im Kampf verbraucht.' : 'Tränke gibt es im Laden.')}</div></div>
+      <div class="hint">Mehr Ausrüstung gibt es im Laden oder als Beute nach Siegen.</div></div>`;
+  }
 
   function viewArena() {
     if (!AR) return '<div class="card empty">Die Arena konnte nicht geladen werden.</div>';
@@ -376,8 +434,9 @@
         Object.entries(AR.CLASSES).map(([id, k]) => `<div class="card"><div class="row"><span class="cls-ico">${ico('ui', 'c-' + id, 32)}</span><div class="grow"><b>${k.name}</b><div class="muted small">${k.desc}</div><div class="muted small">${k.res.name} · ${k.ability.name}</div></div><button class="btn small" data-action="cls" data-cls="${id}">Wählen</button></div></div>`).join('');
     }
     const lvl = playerLevel(), ps = playerStats(), left = pointsLeft(c, lvl), k = AR.CLASSES[c.cls];
-    const fed = mealsFedToday(), hg = hunger(), cd = cooldownLeft();
+    const fed = mealsFedToday(), hg = hunger(), tokens = fightTokens();
     const img = safeImg(state.settings.charImg);
+    const gb = gearBonus();
     const pets = ownedPets(), pet = currentPet(), pst = petStats(), ptype = AR.PET_TYPES[pet], pleft = petPointsLeft(pet);
     const buff = fed ? ` <em class="buff">+${Math.round(fed * MEAL_HP_PCT * 100)} % Mahlzeiten</em>` : '';
     return `<div class="greeting"><h1>Arena</h1></div>
@@ -389,6 +448,7 @@
             <div class="muted small">${ico('ui', 'c-' + c.cls, 16)} ${k.name} · Level ${lvl}</div>
             <div class="small"><b>${ps.maxHp}</b> Lebenspunkte${buff}</div>
             ${hg ? `<div class="small muted">Du: ${hg.label}</div>` : ''}
+            <div class="tokens">${ico('ui', 'arena', 14)} ${tokens} ${tokens === 1 ? 'Kampfmarke' : 'Kampfmarken'}</div>
           </div>
         </div>
         <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:12px">
@@ -399,11 +459,12 @@
       </div>
       <h2 class="section">Werte <small>${left} ${left === 1 ? 'Punkt' : 'Punkte'} frei</small></h2>
       <div class="card">
-        ${statRows(ps.stats, left, 'stat-up')}
+        ${statRows(ps.stats, left, 'stat-up', gb)}
         <div class="muted small" style="margin-top:8px">Kritischer Treffer ab Würfelwurf ${ps.critMin} (W20) · Rüstung ${ps.ac} · ${ps.res.name}: ${ps.ability.name} kostet ${ps.ability.cost}</div>
         <div class="hint">Pro Level gibt es ${AR.POINTS_PER_LEVEL} Punkte. Du kannst sie jederzeit neu verteilen.</div>
         <button class="linkbtn small" data-action="stat-reset">Punkte zurücksetzen</button>
       </div>
+      ${gearSection()}
       <h2 class="section">Begleiter <small>${pleft} ${pleft === 1 ? 'Punkt' : 'Punkte'} frei</small></h2>
       <div class="card petcard">
         <div class="pets">${pets.map(id => `<button class="pet ${id === pet ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(petName(id))}">${ico('item', id, 40)}</button>`).join('')}</div>
@@ -427,23 +488,37 @@
       </div>
       <h2 class="section">Gegner</h2>
       ${Object.values(AR.MONSTERS).map(m => `<div class="card"><div class="row">
-        <div class="mon-ico">${window.qbMon ? window.qbMon(m.id, 56) : ''}</div>
+        <div class="mon-ico">${window.qbMon ? window.qbMon(m.id, 64) : ''}</div>
         <div class="grow"><b>${m.name}</b> <small class="muted">Empfohlen ab Level ${m.level}</small>
           <div class="muted small">${m.desc}</div><div class="muted small">${m.hp} HP · Rüstung ${m.ac} · ${m.dmg[0]}–${m.dmg[1]} Schaden</div></div>
-        <button class="btn small" data-action="fight" data-mon="${m.id}" ${cd ? `disabled data-cd="1"` : ''}>${cd ? fmtCd(cd) : 'Kämpfen'}</button></div></div>`).join('')}
-      <p class="hint center">Du kannst so oft kämpfen, wie du magst, mit 5 Minuten Pause dazwischen. Verlieren kostet nichts.</p>`;
+        <button class="btn small" data-action="fight" data-mon="${m.id}" ${tokens ? '' : 'disabled'}>Kämpfen</button></div></div>`).join('')}
+      <p class="hint center">Jede erledigte Quest gibt eine Kampfmarke, jeder Kampf kostet eine. ${tokens ? '' : 'Erledige eine Quest, dann geht es weiter. '}Verlieren kostet nichts.</p>`;
   }
 
   function startFight(monId) {
     const c = charOf(), mon = AR && AR.MONSTERS[monId];
-    if (!c || !mon || cooldownLeft() > 0) return;
-    const ps = playerStats(), pst = petStats();
+    if (!c || !mon) return;
+    if (fightTokens() <= 0) { toast('Erledige erst eine Quest', 'Jede erledigte Quest gibt eine Kampfmarke.'); return; }
+    const pot = selectedPotion();
+    const ps = playerStats(pot ? AR.POTIONS[pot].buff : null), pst = petStats();
     const seed = Math.floor(Math.random() * 2147483647);
     const r = AR.simulate(ps, mon, seed, pst);
-    const coins = r.win ? mon.coins : 0;
-    put('battles', { id: uid(), ts: now(), mon: monId, win: r.win, coins, seed });
+    let coins = r.win ? mon.coins : 0, loot = null;
+    if (pot) {
+      const rec = alive('potions').filter(p => p.potionId === pot && !p.usedTs).sort((a, b) => a.ts - b.ts)[0];
+      if (rec) put('potions', { ...rec, usedTs: now() });
+    }
+    if (r.win) {
+      const d = AR.DROPS[monId];
+      if (d && Math.random() < d.chance) {
+        const gid = pick(d.pool), it = AR.GEAR[gid];
+        if (gearOwned(gid)) { const extra = Math.round(it.price * 0.3); coins += extra; loot = { name: it.name, dup: true, extra }; }
+        else { put('gear', { id: gid, itemId: gid, ts: now(), cost: 0, source: 'drop' }); loot = { name: it.name, dup: false }; }
+      }
+    }
+    put('battles', { id: uid(), ts: now(), mon: monId, win: r.win, coins, seed, ...(pot ? { potion: pot } : {}), ...(loot ? { loot: loot.name } : {}) });
     commit();
-    fightModal(ps, mon, r, coins, pst);
+    fightModal(ps, mon, r, coins, pst, loot, pot);
   }
 
   function fightLine(e, mon, pname) {
@@ -461,7 +536,7 @@
     return `${e.ability ? e.ability + '! ' : ''}${who} ${verb} ${e.roll} – ${e.crit ? 'KRITISCHER TREFFER! ' : 'Treffer. '}${e.dmg} Schaden.`;
   }
 
-  function fightModal(ps, mon, r, coins, pst) {
+  function fightModal(ps, mon, r, coins, pst, loot, pot) {
     const img = safeImg(state.settings.charImg);
     const pid = currentPet(), pname = petName(pid);
     openModal(`<div class="fight">
@@ -472,7 +547,7 @@
             <div class="hpbar c"><div id="f-chp" style="width:100%"></div></div><small id="f-chpt">${pst.maxHp} / ${pst.maxHp}</small></div>` : ''}
         </div>
         <div class="vs">gegen</div>
-        <div class="fcol"><div class="mon-ico big">${window.qbMon ? window.qbMon(mon.id, 72) : ''}</div><b>${mon.name}</b>
+        <div class="fcol"><div class="mon-ico big">${window.qbMon ? window.qbMon(mon.id, 84) : ''}</div><b>${mon.name}</b>
           <div class="hpbar m"><div id="f-mhp" style="width:100%"></div></div><small id="f-mhpt">${mon.hp} / ${mon.hp}</small></div>
       </div>
       <div class="d20wrap"><svg id="f-d20" width="84" height="84" viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 91,27 91,73 50,96 9,73 9,27" fill="#e0a93b" stroke="#120a05" stroke-width="4" stroke-linejoin="round"/><path d="M50 4L9 73H91Z M9 27H91 M9 73L50 96L91 73" fill="#ffd36a" stroke="#120a05" stroke-width="2.5" stroke-linejoin="round"/><text id="f-d20t" x="50" y="62" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-weight="800" font-size="30" fill="#3b2616">20</text></svg></div>
@@ -480,6 +555,7 @@
       <div class="actions"><button class="btn secondary" id="f-skip">Überspringen</button><button class="btn" id="f-done" hidden>Weiter</button></div>`, (el) => {
       const log = el.querySelector('#f-log');
       let i = 0;
+      if (pot) { const pl = document.createElement('div'); pl.className = 'ln p'; pl.innerHTML = `<span class="die">+</span><span>${esc('Du trinkst ' + AR.POTIONS[pot].name + '.')}</span>`; log.appendChild(pl); }
       const apply = (e) => {
         el.querySelector('#f-php').style.width = Math.round(e.php / ps.maxHp * 100) + '%';
         el.querySelector('#f-mhp').style.width = Math.round(e.mhp / mon.hp * 100) + '%';
@@ -506,6 +582,12 @@
           : r.timeout ? 'Der Kampf ist zu lang geworden, beide ziehen sich zurück. Nichts geht verloren.'
           : 'Diesmal hat es nicht gereicht. Dein Charakter ruht sich aus, nichts geht verloren.';
         log.appendChild(end);
+        if (loot) {
+          const lt = document.createElement('div');
+          lt.className = 'ln loot';
+          lt.textContent = loot.dup ? `Beute: ${loot.name} (schon vorhanden, +${loot.extra} Münzen)` : `Beute: ${loot.name}! Du findest es in der Ausrüstung.`;
+          log.appendChild(lt);
+        }
         log.scrollTop = log.scrollHeight;
         el.querySelector('#f-skip').hidden = true;
         el.querySelector('#f-done').hidden = false;
@@ -583,15 +665,6 @@
     });
   }
 
-  // Pausen-Anzeige aktuell halten
-  setInterval(() => {
-    const els = document.querySelectorAll('[data-cd]');
-    if (!els.length) return;
-    const left = cooldownLeft();
-    if (left <= 0) { if (tab === 'arena') render(); return; }
-    els.forEach(el => { el.textContent = fmtCd(left); });
-  }, 1000);
-
   function medDialog() {
     const d = new Date();
     openModal(`<h3>Wann hast du sie genommen?</h3>
@@ -630,7 +703,9 @@
       alive('achievements').reduce((a, x) => a + (x.bonus || 0), 0) +
       alive('battles').reduce((a, b) => a + (b.coins || 0), 0);
     const spent = alive('purchases').reduce((a, p) => a + (p.cost || 0), 0) +
-      alive('meals').reduce((a, m) => a + (m.cost || 0), 0);
+      alive('meals').reduce((a, m) => a + (m.cost || 0), 0) +
+      alive('gear').reduce((a, g) => a + (g.cost || 0), 0) +
+      alive('potions').reduce((a, p) => a + (p.cost || 0), 0);
     return { xp, coins: Math.max(0, earned - spent), comps };
   }
   // Level 1→2 braucht 75 XP, danach jeweils 25 XP mehr pro Stufe.
@@ -737,7 +812,7 @@
     }
     events.push(...checkAchievements());
     commit();
-    toast(`+${c.xp} XP${mult > 1 ? ' (×' + fmtMult(mult) + ')' : ''} · +${d.coins} 🪙`, pick(PRAISE));
+    toast(`+${c.xp} XP${mult > 1 ? ' (×' + fmtMult(mult) + ')' : ''} · +${d.coins} 🪙`, pick(PRAISE) + (charOf() ? ' · +1 Kampfmarke' : ''));
     if (events.length) queueEvents(events);
   }
 
@@ -811,7 +886,7 @@
     const fn = { today: viewToday, quests: viewQuests, arena: viewArena, rewards: viewRewards, collection: viewCollection, profile: viewProfile }[tab];
     v.innerHTML = fn();
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-    $('#fab').classList.toggle('hidden', !['today', 'quests', 'rewards'].includes(tab));
+    $('#fab').classList.toggle('hidden', !['today', 'quests'].includes(tab));
   }
 
   function syncBadge() {
@@ -960,7 +1035,7 @@
     return html;
   }
 
-  function viewRewards() {
+  function viewMyRewards() {
     const { coins } = totals();
     const rewards = alive('rewards').sort((a, b) => a.cost - b.cost);
     let html = `<h2 class="section" style="margin-top:18px">Belohnungen</h2>
@@ -982,6 +1057,27 @@
       html += `<h2 class="section">Zuletzt gegönnt</h2><div class="card">` +
         purchases.map(p => `<div class="list-item"><span>${esc(p.emoji || '🎁')}</span><span class="grow">${esc(p.title)}</span><span class="muted small">${fmtTs(p.ts)}</span></div>`).join('') + `</div>`;
     }
+    return html;
+  }
+
+  function viewRewards() {
+    const { coins } = totals();
+    const coin = ico('ui', 'coin', 14) || '🪙';
+    let html = `<h2 class="section" style="margin-top:18px">Laden</h2>
+      <div class="card row"><span style="font-size:34px;color:var(--gold)">${ico('ui', 'coin', 34) || '🪙'}</span><div class="grow"><b class="coins" style="font-size:24px">${coins}</b><div class="muted small">Münzen – verdient mit Quests, Erfolgen und Siegen</div></div></div>`;
+    if (!AR) return html;
+    html += `<h2 class="section">Tränke</h2>` + Object.values(AR.POTIONS).map(p => `<div class="card row shopitem"><div class="gplate">${ico('pot', p.id, 44)}</div>
+      <div class="grow"><b>${p.name}</b> <small class="muted">im Besitz: ${potionCount(p.id)}</small><div class="muted small">${p.desc}</div></div>
+      <button class="btn small ${coins >= p.price ? '' : 'secondary'}" data-action="buy-potion" data-id="${p.id}">${p.price} ${coin}</button></div>`).join('');
+    AR.GEAR_SLOTS.forEach(sl => {
+      html += `<h2 class="section">${sl.title}</h2>` + Object.values(AR.GEAR).filter(it => it.slot === sl.id).sort((a, b) => a.price - b.price).map(it => {
+        const own = gearOwned(it.id);
+        return `<div class="card row shopitem"><div class="gplate r-${it.r}">${ico('gear', it.id, 44)}</div>
+          <div class="grow"><b>${it.name}</b> <small class="muted">${RARITY_LABEL[it.r]}</small><div class="small">${bonusText(it.bonus)}</div><div class="muted small">${it.desc}</div></div>
+          <button class="btn small ${own || coins < it.price ? 'secondary' : ''}" data-action="buy-gear" data-id="${it.id}" ${own ? 'disabled' : ''}>${own ? 'Im Besitz' : it.price + ' ' + coin}</button></div>`;
+      }).join('');
+    });
+    html += `<details class="card" style="margin-top:18px"><summary>Eigene Belohnungen (optional)</summary>${viewMyRewards()}<button class="btn small secondary" data-action="new-reward">Belohnung anlegen</button></details>`;
     return html;
   }
 
@@ -1322,7 +1418,7 @@
       case 'list-del': remove('lists', id); commit(); break;
       case 'med-open': medDialog(); break;
       case 'meal-pay': payMeal(t.dataset.slot); break;
-      case 'cls': setSettings({ char: { cls: t.dataset.cls, alloc: { sta: 0, agi: 0, int: 0, str: 0 } } }); break;
+      case 'cls': setSettings({ char: { cls: t.dataset.cls, alloc: { sta: 0, agi: 0, int: 0, str: 0 } }, arenaSince: state.settings.arenaSince || now() }); break;
       case 'cls-reset': setSettings({ char: null }); break;
       case 'stat-up': {
         const c = charOf();
@@ -1335,6 +1431,14 @@
       case 'pet': setSettings({ pet: t.dataset.pet }); break;
       case 'img-del': setSettings({ charImg: '' }); break;
       case 'fight': startFight(t.dataset.mon); break;
+      case 'buy-gear': buyGear(id); break;
+      case 'buy-potion': buyPotion(id); break;
+      case 'equip': {
+        const it = AR.GEAR[t.dataset.item];
+        if (it && gearOwned(it.id)) setSettings({ equip: { ...equipOf(), [it.slot]: equipOf()[it.slot] === it.id ? '' : it.id } });
+        break;
+      }
+      case 'potion-pick': setSettings({ potion: id || '' }); break;
       case 'pet-stat-up': {
         const id = currentPet();
         if (petPointsLeft(id) > 0 && ['sta', 'agi', 'int', 'str'].includes(t.dataset.stat)) {

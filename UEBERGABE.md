@@ -1,0 +1,156 @@
+# Übergabe: Projekt „Questbuch“
+
+*Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
+*Stand: Version `questbuch-v9`.*
+
+## 1. Worum es geht
+
+Eine gamifizierte To-do-App. Eine Person legt Aufgaben als **Quests** an (selbst ausgedacht oder von anderen vorgegeben). Dazu kommen **Dailies** und **Weeklies**. Je nach gefühlter Schwierigkeit gibt es XP, Level, Erfolge, Münzen und Fundstücke. Mit erledigten Quests verdient man außerdem **Kampfmarken** für eine **Arena**, in der ein selbst gestalteter Charakter mit Begleiter automatisch gegen Monster kämpft. Mit Münzen kauft man **Ausrüstung und Tränke** im Laden.
+
+Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert und auch offline nutzbar.
+
+## 2. Leitlinien (wichtig, bitte beibehalten)
+
+- **Keine Strafen.** Verpasste Quests, verlorene Kämpfe oder ausgelassene Mahlzeiten kosten nichts.
+- **Ruhetage** sind ausdrücklich erwünscht (eigener Erfolg „Gut zu mir“).
+- Die Schwierigkeit richtet sich danach, **wie schwer es sich anfühlt**, nicht nach dem äußeren Anschein.
+- Kleine Quests („Fenster öffnen“) sollen sich lohnen.
+- Texte sind warm und ermutigend, nie belehrend. Oberfläche auf Deutsch.
+- Gesundheitsnahe Funktionen (Einnahme-Bonus, Mahlzeiten) sind **optional und abschaltbar** (Profil → Zusatzfunktionen). Es wird nur gespeichert, *dass* etwas gemacht wurde und wann, keine Namen oder Mengen.
+- Die App läuft komplett eigenständig, ohne KI-Dienste zur Laufzeit.
+- Die Leitlinien haben Vorrang vor „mehr Gamification“.
+
+## 3. Technik
+
+- **Reine Web-App ohne Build-Schritt** (HTML/CSS/JavaScript), installierbar (PWA) und offlinefähig.
+- **Hosting:** GitHub Pages aus einem **öffentlichen** Repository (nur Code, keine Nutzerdaten, keine Geheimnisse).
+- **Synchronisation und Login:** Supabase (Free-Plan, Region Frankfurt), E-Mail und Passwort, Registrierung abgeschaltet, Konten werden manuell angelegt. Die Supabase-Bibliothek kommt zur Laufzeit von jsdelivr (`@supabase/supabase-js@2/+esm`).
+- **Schriften** liegen im Repository (`fonts/`, Fraunces 800 und Nunito 600/800, Lizenz SIL OFL). Es werden keine Fremdserver für Schriften angefragt.
+- Login, Synchronisation und Installation sind auf echten Geräten getestet und funktionieren.
+
+### Dateien
+
+| Datei | Inhalt |
+|---|---|
+| `index.html` | Grundgerüst, Tab-Leiste (6 Tabs), Einbindung der Skripte |
+| `styles.css` | Design „Taverne bei Nacht“ (Holz, Pergament, Gold, dicke Konturen), auf Handy optimiert, iPhone-Ränder berücksichtigt |
+| `app.js` | gesamte App-Logik und Oberfläche (~95 KB), eine sofort ausgeführte Funktion |
+| `arena.js` | reine Kampf- und Charakterlogik ohne Oberfläche (`window.QB_ARENA`) |
+| `icons.js` | alle gezeichneten SVG-Icons (`window.qbIcon`, `qbAvatar`, `qbMon`) und die Monsterbilder-Anbindung |
+| `config.js` | `window.QUEST_CONFIG = { supabaseUrl, supabaseAnonKey, appName }` (nur öffentlicher Key) |
+| `sw.js` | Offline-Speicher. **Bei Änderungen `CACHE` hochzählen und neue Dateien in `ASSETS` eintragen** |
+| `manifest.webmanifest`, `icons/` | Installation als App |
+| `fonts/` | selbst gehostete Schriften |
+| `images/monsters/` | Monsterbilder als WebP (`goblin`, `wolf`, `troll`), 320 × 320, transparent |
+
+Datenbank: Tabelle `public.quest_state(user_id uuid primary key references auth.users, data jsonb, updated_at timestamptz)` mit Row Level Security. Eine Zeile pro Nutzer, drei Regeln (lesen, anlegen, ändern jeweils nur für `auth.uid() = user_id`), Rechte für `authenticated` per `grant`.
+
+### Aufbau von `app.js` (grob)
+
+1. **Spielregeln** oben (`DIFF`, `SOURCES`, `TYPES`, `TITLES`, `ITEMS` (26 Fundstücke), `ACHIEVEMENTS` (27), `PRAISE`). Hilfsfunktionen `ico`, `itemIcon`, `achIcon`, `srcIcon`, `diffIcon`, `avatarIcon` greifen auf `icons.js` zu und fallen auf Emojis zurück.
+2. **Datums-Helfer:** `dateKey`, `weekKey`, `weekday`.
+3. **Zustand und Zusammenführen:** `COLLECTIONS`, `merge`, `normalize`, `commit`.
+4. **Abgeleitete Werte:** `totals()`, `levelInfo(xp)`, `streaks()`, `computeStats()`.
+5. **Quest-Logik:** `completeQuest`, `undoQuest`, `toggleRestDay`, `checkAchievements`, `buyReward`.
+6. **Tagesplan, Mahlzeiten, XP-Bonus:** `dayCards()`, `toggleMeal`, `medBoost`, `medMult`.
+7. **Arena:** `viewArena`, `gearSection`, `startFight`, `fightModal`, `imageEditor` (Bild einpassen), Kampfmarken, Ausrüstung, Tränke.
+8. **Ansichten:** `render()` → `viewToday / viewQuests / viewArena / viewRewards (Laden) / viewCollection / viewProfile`, Dialoge, Feier-Dialoge, Hinweise, Konfetti.
+9. **Bedienung:** ein zentraler Klick-Handler über `data-action`, dazu `change`- und `submit`-Handler.
+10. **Synchronisation:** `syncNow()`, `initSync()`.
+
+Im Browser ist der Zustand zum Testen über `window.__questbuch` erreichbar.
+
+## 4. Datenmodell
+
+Alles liegt in `state` (lokal in `localStorage`, Schlüssel `questbuch.state.v1`, und als JSON in Supabase). Pro Sammlung und ID gewinnt der neuere `updatedAt`. `settings` wird als Ganzes nach `updatedAt` zusammengeführt.
+
+```
+state = {
+  settings: { name, avatar, updatedAt,
+              medEnabled, mealsEnabled (Standard an), mealPayEnabled (Standard aus),
+              char: { cls: krieger|jaeger|schurke|magier, alloc: {sta,agi,int,str} },
+              charImg (Data-URL, JPEG 192 px), pet (Gegenstands-ID), petAlloc: { [petId]: alloc },
+              petImg: { [petId]: Data-URL, JPEG 160 px }, equip: { weapon, head, chest, trinket },
+              potion (gewählter Trank), arenaSince (Zeitstempel) },
+  quests, completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
+  meals:   { [YYYY-MM-DD-slot]: { date, slot: breakfast|lunch|dinner, ts, paid?, cost? } },
+  meds:    { [id]: { ts } },
+  lists:   { [id]: { date, kind: need|should|want, text, done, createdAt } },
+  battles: { [id]: { ts, mon, win, coins, seed, potion?, loot? } },
+  gear:    { [itemId]: { itemId, ts, cost, source: shop|drop } },
+  potions: { [id]: { potionId, ts, cost, usedTs? } }
+}
+```
+
+**Immer berechnet, nie gespeichert:** XP, Level, Münzen (Einnahmen minus Ausgaben aus Käufen, bezahlten Mahlzeiten, Ausrüstung und Tränken), Serien, Kampfmarken.
+
+## 5. Spielregeln (aktueller Stand)
+
+| | Winzig | Leicht | Mittel | Schwer | Episch |
+|---|---|---|---|---|---|
+| XP | 5 | 10 | 25 | 50 | 100 |
+| Münzen | 1 | 2 | 5 | 10 | 20 |
+| Fund-Chance | 6 % | 10 % | 20 % | 35 % | 60 % |
+
+- **Level:** Level 2 braucht 75 XP, jede weitere Stufe 25 XP mehr. Jeder Aufstieg bringt einen garantierten Gegenstand (mindestens selten). Erfolge geben +10 Münzen.
+- **Serie:** Tage mit mindestens einer erledigten Quest oder einem Ruhetag.
+- **XP-Bonus:** Nach eingetragener Einnahme gilt 24 Stunden lang **×1,2 auf XP** (nicht auf Münzen). Der Faktor wird in der Erledigung gespeichert (`xp`, `mult`). Anzeige im Banner und an den Quests.
+- **Tagesplan:** drei Checklisten (Need-to-do, Should-do, Wanna-do), höchstens 3 Einträge je Liste, jeder Tag beginnt leer, keine XP. Beim Öffnen ohne Einträge erscheint ein freundlicher Hinweis. Es gibt keine Push-Erinnerung.
+- **Mahlzeiten:** drei Punkte pro Tag (Frühstück, Mittag, Abend). Jede Mahlzeit gibt Charakter und Begleiter **+10 % Lebenspunkte** im Kampf. Hunger ist **nur eine Anzeige** (satt unter 3 h, zufrieden unter 5 h, sonst hungrig, nachts 22–6 Uhr „ruht sich aus“) ohne Wirkung auf Werte. Optional: Mahlzeit mit 25 Münzen ausgleichen (Standard aus).
+- **Kampfmarken:** Jede erledigte Quest gibt eine, jeder Kampf kostet eine (Zählung ab `arenaSince`). Ohne Marke ist „Kämpfen“ gesperrt. Es gibt keinen Timer.
+
+### Arena (Logik in `arena.js`)
+
+- **Werte:** Ausdauer, Beweglichkeit, Intelligenz, Stärke. Pro Level 3 Punkte für den Charakter, 2 für den Begleiter, jederzeit kostenlos neu verteilbar.
+- **Klassen:** Krieger (Wuchtschlag, Wut), Jäger (Gezielter Schuss, Fokus), Schurke (Hinterhalt mit zwei Schlägen, Energie), Magier (Feuerball, Mana, spart durch Intelligenz Ressourcen). Eigene Anfangswerte, Tempo und Rüstung je Klasse.
+- **Kampf:** Simulation mit festem Startwert (`seed`), alle Würfe als Ereignisse zum Abspielen. W20 gegen Rüstung. Kritisch ab Wurf 20 minus Beweglichkeit/4 (nicht unter 14). Lebenspunkte `25 + Ausdauer×5 + (Level−1)×4`.
+- **Begleiter** (gefundene Tiere: Katze `fox`, Eule, Drache, Einhorn): eigene Werte, greift mit an, wird vom Monster in etwa einem Drittel der Fälle angegriffen. Das Einhorn heilt. Verloren ist ein Kampf erst, wenn der Charakter fällt, und auch das kostet nichts.
+- **Monster:** Moosgoblin (Level 1), Steinwolf (Level 3), Höhlentroll (Level 7), eigene Erfindungen. Siege geben Münzen (3 / 6 / 12) und mit 30–40 % Chance ein Ausrüstungsteil (Doppeltes gibt 30 % des Preises in Münzen).
+- **Ausrüstung:** 19 Teile in vier Plätzen mit Bonuswerten, 25–220 Münzen. **Tränke:** Heil-, Kraft-, Flink- und Glückstrank, vor dem Kampf wählbar, werden verbraucht.
+- Balance wurde per Simulation grob eingestellt (mit Begleiter gewinnt Level 1 meist gegen den Goblin, der Wolf ist ab Level 3 machbar, der Troll ab etwa Level 5–7). **Echte Spielerfahrung steht aus.**
+
+## 6. Aussehen
+
+- **Taverne bei Nacht:** Holzhintergrund, Pergament-Karten mit dicker dunkler Kontur und Sticker-Schatten, Banner als Überschriften, Wachssiegel als Haken, goldene Knöpfe, Holz-Tableiste, W20 im Kampf.
+- **Icons** (`icons.js`): Aurora-ähnliche Linien- und Flächenzeichnungen, sitzen auf **dunklen Plätzen**, weil sie hell sind. `qbIcon(kind, id, size)` mit `item`, `ach`, `ui`, `gear`, `pot`; `qbAvatar` für die 12 Avatare; `qbMon` für Monster (Bild aus `images/monsters/`, sonst SVG).
+- Das Charakterbild lädt die Nutzerin selbst hoch und passt es im Editor ein (Verschieben und Zoomen); es bleibt im Zustand, nicht im Repository.
+
+## 7. Stand
+
+- ✅ Quests, Level, Erfolge, Fundstücke, Ruhetage, Sicherung, Login und Sync (auf echten Geräten getestet)
+- ✅ Tagesplan, Mahlzeiten-Punkte, XP-Bonus
+- ✅ Arena: Klasse, Werte, Charakterbild, Begleiter mit Werten und eigenem Bild, Kampf mit Würfeln, Kampfmarken
+- ✅ Laden mit Ausrüstung und Tränken, Beute, Monsterbilder
+- ✅ Look „Taverne bei Nacht“, selbst gehostete Schriften
+- ⚠️ Arena, Laden und Taverne-Look sind lokal im Browser getestet, **noch nicht ausführlich auf echten Geräten** (besonders das Ziehen im Bild-Editor mit dem Finger)
+
+## 8. Offene Ideen (noch nicht entschieden)
+
+- **Fotos zu erledigten Quests** (privat, Supabase Storage mit Zugriffsregeln, klein gerechnet, an der Erledigung und in einer Galerie)
+- Eigene Bilder (per Bildgenerator) für Ausrüstung, Tränke, Avatare, Fundstücke; die App zeigt ein Bild, wenn es da ist, sonst die Zeichnung
+- Ausrüstung für den Begleiter
+- Mehr Monster, Ebenen oder Bosse, Beute-Feinschliff, Balance nach echtem Spielen
+- Wochenrückblick, Teilaufgaben, Wochen-Quests „x-mal pro Woche“
+- Push-Erinnerungen (iOS ab 16.4 nur für installierte Web-Apps, braucht Supabase-Funktion)
+- Stimmungs-Check-in: nur in Absprache mit der Nutzerin
+- Wenn die Datenmenge stark wächst: alte Erledigungen zusammenfassen
+
+## 9. So arbeiten wir
+
+- Vor größeren Funktionen **erst Rückfragen stellen**, dann bauen.
+- Nur betroffene Stellen zeigen oder ändern, nicht ganze Dateien neu ausgeben.
+- Nach Änderungen: `CACHE` in `sw.js` hochzählen, neue Dateien in `ASSETS` eintragen.
+- Dateien kommen per Web-Upload auf GitHub. Das Repository ist öffentlich, also **keine persönlichen Angaben** in Dateien oder Commit-Texten.
+- Neue Texte: warm, kurz, auf Deutsch.
+
+## 10. Änderungsprotokoll
+
+*(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
+
+- **v9:** Laden mit Ausrüstung (19 Teile) und Tränken statt Real-Life-Belohnungen (diese bleiben optional im Laden); Kampfmarken statt Pause; Beute nach Siegen; Monsterbilder als WebP.
+- **v8:** Neuer Look „Taverne bei Nacht“, selbst gehostete Schriften, W20 im Kampf.
+- **v7:** Bild-Editor (einpassen), Begleiter mit Werten, eigenem Bild und Kampfeinsatz.
+- **v6:** Arena mit Klassen, Werten, Charakterbild, Kampf, Mahlzeiten-Lebenspunkten.
+- **v5:** Tagesplan, Mahlzeiten-Punkte, XP-Bonus nach Einnahme.
+- **v4:** SVG-Icons für Avatare, Schwierigkeiten, Sync-Zeichen.
+- **v3 und früher:** Aurora-Look, SVG-Icons für Items und Erfolge, Katzengefährte statt Fuchs.

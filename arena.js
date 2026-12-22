@@ -50,22 +50,71 @@
     troll: { id: 'troll', name: 'Höhlentroll', level: 7, hp: 480, ac: 12, atk: 6, dmg: [16, 24], interval: 2.2, regen: 3, coins: 12, desc: 'Langsam, aber er haut kräftig und erholt sich.' }
   };
 
-  function derive(cls, alloc, level, mealPct) {
+  // Ausrüstung: Bonuswerte auf die vier Werte. Alle Klassen dürfen alles tragen.
+  var GEAR_SLOTS = [
+    { id: 'weapon', label: 'Waffe', title: 'Waffen' },
+    { id: 'head', label: 'Kopf', title: 'Kopfschutz' },
+    { id: 'chest', label: 'Brust', title: 'Rüstung' },
+    { id: 'trinket', label: 'Schmuck', title: 'Schmuck' }
+  ];
+  function g(id, name, slot, r, bonus, price, desc) { return { id: id, name: name, slot: slot, r: r, bonus: bonus, price: price, desc: desc }; }
+  var GEAR = {};
+  [
+    g('club', 'Knüppel', 'weapon', 'common', { str: 2 }, 30, 'Schlicht, aber er trifft.'),
+    g('dagger', 'Kurzdolch', 'weapon', 'common', { agi: 2 }, 30, 'Klein und flink.'),
+    g('bow', 'Eschenbogen', 'weapon', 'common', { agi: 3 }, 45, 'Leicht zu spannen, schwer zu verfehlen.'),
+    g('twig', 'Zweigstab', 'weapon', 'common', { int: 3 }, 45, 'Ein Ast mit etwas Magie darin.'),
+    g('sword', 'Stahlschwert', 'weapon', 'rare', { str: 4, sta: 1 }, 110, 'Gute Klinge, gute Laune.'),
+    g('starwand', 'Sternenstab', 'weapon', 'rare', { int: 4, agi: 2 }, 120, 'Funkelt, wenn du dich konzentrierst.'),
+    g('axe', 'Runenaxt', 'weapon', 'epic', { str: 6, agi: 1 }, 220, 'Alte Runen, frisch geschliffen.'),
+    g('cap', 'Lederkappe', 'head', 'common', { sta: 2 }, 25, 'Hält den Kopf warm.'),
+    g('hood', 'Kapuze', 'head', 'common', { agi: 2 }, 30, 'Praktisch bei Regen und Monstern.'),
+    g('helm', 'Eisenhelm', 'head', 'rare', { sta: 3, str: 1 }, 90, 'Dellen sind Erinnerungen.'),
+    g('wizhat', 'Weisenhut', 'head', 'rare', { int: 3, sta: 1 }, 90, 'Spitz, schief und sehr schlau.'),
+    g('tunic', 'Lederwams', 'chest', 'common', { sta: 3 }, 40, 'Robust und bequem.'),
+    g('robe', 'Stoffrobe', 'chest', 'common', { int: 3 }, 40, 'Weit, weich, voller Taschen.'),
+    g('chain', 'Kettenhemd', 'chest', 'rare', { sta: 5 }, 130, 'Klingt beim Gehen wie ein Glockenspiel.'),
+    g('cloak', 'Schattenmantel', 'chest', 'rare', { agi: 3, sta: 2 }, 130, 'Fast unsichtbar bei Kerzenlicht.'),
+    g('ring', 'Messingring', 'trinket', 'common', { sta: 2 }, 30, 'Glänzt mehr, als er kostet.'),
+    g('horseshoe', 'Hufeisen', 'trinket', 'rare', { agi: 2, str: 2 }, 100, 'Mit Glück und Eisen.'),
+    g('amulet', 'Amulett der Ruhe', 'trinket', 'rare', { int: 3, sta: 2 }, 100, 'Atme ein, atme aus.'),
+    g('tooth', 'Drachenzahn', 'trinket', 'epic', { str: 4, agi: 4 }, 220, 'Etwas für ganz Mutige.')
+  ].forEach(function (x) { GEAR[x.id] = x; });
+
+  // Tränke: Buffs für den nächsten Kampf (werden vorher ausgewählt und dabei verbraucht)
+  var POTIONS = {
+    heal: { id: 'heal', name: 'Heiltrank', price: 12, desc: '+25 % Lebenspunkte im nächsten Kampf', buff: { hp: 0.25 } },
+    power: { id: 'power', name: 'Krafttrank', price: 15, desc: '+25 % Schaden im nächsten Kampf', buff: { dmg: 0.25 } },
+    speed: { id: 'speed', name: 'Flinktrank', price: 15, desc: 'Du greifst 20 % schneller an', buff: { spd: 0.2 } },
+    lucky: { id: 'lucky', name: 'Glückstrank', price: 18, desc: 'Kritische Treffer kommen etwas häufiger', buff: { crit: 2 } }
+  };
+
+  // Beute nach Siegen
+  var DROPS = {
+    goblin: { chance: 0.3, pool: ['club', 'dagger', 'cap', 'hood', 'tunic', 'ring', 'robe', 'twig', 'bow'] },
+    wolf: { chance: 0.35, pool: ['bow', 'twig', 'hood', 'tunic', 'robe', 'helm', 'wizhat', 'cloak', 'horseshoe', 'sword'] },
+    troll: { chance: 0.4, pool: ['sword', 'starwand', 'helm', 'wizhat', 'chain', 'cloak', 'amulet', 'axe', 'tooth'] }
+  };
+
+  function derive(cls, alloc, level, mealPct, bonus, buff) {
     var c = CLASSES[cls];
     if (!c) return null;
     alloc = alloc || {};
+    bonus = bonus || {};
+    buff = buff || {};
     var s = {};
-    STATS.forEach(function (st) { s[st.id] = c.base[st.id] + (alloc[st.id] || 0); });
+    STATS.forEach(function (st) { s[st.id] = c.base[st.id] + (alloc[st.id] || 0) + (bonus[st.id] || 0); });
     var prim = s[c.primary];
     var dmg = c.dmgBase + level * 0.5;
     Object.keys(c.dmgCoef).forEach(function (k) { dmg += s[k] * c.dmgCoef[k]; });
+    dmg *= 1 + (buff.dmg || 0);
     var cost = Math.max(Math.ceil(c.ability.cost * 0.5), c.ability.cost - Math.floor(prim / c.costDiv));
     return {
       cls: cls, level: level, stats: s,
-      maxHp: Math.round((25 + s.sta * 5 + (level - 1) * 4) * (1 + (mealPct || 0))),
+      maxHp: Math.round((25 + s.sta * 5 + (level - 1) * 4) * (1 + (mealPct || 0) + (buff.hp || 0))),
       atkBonus: Math.floor(prim / 3),
-      critMin: Math.max(14, 20 - Math.floor(s.agi / 4)),
-      interval: 2.0 * c.speed / (1 + s.agi * 0.05),
+      critMin: Math.max(14, 20 - Math.floor(s.agi / 4) - (buff.crit || 0)),
+      interval: 2.0 * c.speed / (1 + s.agi * 0.05) * (1 - (buff.spd || 0)),
       ac: 10 + Math.floor(s.agi / 3) + c.acBonus,
       dmg: dmg,
       res: c.res,
@@ -179,5 +228,5 @@
     return { win: win, timeout: !win && php > 0 && mhp > 0, events: ev, php: php, chp: chp, mhp: mhp, seconds: t };
   }
 
-  window.QB_ARENA = { POINTS_PER_LEVEL: POINTS_PER_LEVEL, STATS: STATS, CLASSES: CLASSES, MONSTERS: MONSTERS, PET_TYPES: PET_TYPES, PET_POINTS_PER_LEVEL: PET_POINTS_PER_LEVEL, derive: derive, derivePet: derivePet, simulate: simulate };
+  window.QB_ARENA = { POINTS_PER_LEVEL: POINTS_PER_LEVEL, STATS: STATS, CLASSES: CLASSES, MONSTERS: MONSTERS, GEAR_SLOTS: GEAR_SLOTS, GEAR: GEAR, POTIONS: POTIONS, DROPS: DROPS, PET_TYPES: PET_TYPES, PET_POINTS_PER_LEVEL: PET_POINTS_PER_LEVEL, derive: derive, derivePet: derivePet, simulate: simulate };
 })();
