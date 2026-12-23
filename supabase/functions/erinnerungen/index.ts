@@ -117,14 +117,14 @@ function reminders(s: any): { key: string; msg: Msg }[] {
     const open = quests.filter(q => q.type === 'daily' && dueToday(q) && !isDone(q)).length;
     if (open) out.push({ key: `dailies:${c.dayKey}`, msg: { title: 'Deine Dailies 🌙', body: open === 1 ? 'Eine Daily wartet noch auf dich. Ganz ohne Druck.' : `${open} Dailies warten noch auf dich. Schon eine kleine zählt.`, tag: 'dailies', tab: 'today' } });
   }
-  // Trinken: alle 2 oder 3 Stunden im Zeitfenster, aber nicht kurz nach einem Eintrag
+  // Trinken: im gewählten Abstand (ab 15 Minuten) im Zeitfenster, aber nicht kurz nach einem Eintrag
   if (cfg.drinkOn && set.drinksEnabled !== false) {
-    const from = mins(cfg.drinkFrom || '09:00'), to = mins(cfg.drinkTo || '20:00'), every = (cfg.drinkEvery === 3 ? 3 : 2) * 60;
+    const from = mins(cfg.drinkFrom || '09:00'), to = mins(cfg.drinkTo || '20:00'), every = Math.max(15, Number(cfg.drinkMins) || (cfg.drinkEvery === 3 ? 180 : 120));
     if (from >= 0 && c.now >= from && c.now < to) {
       const slot = Math.floor((c.now - from) / every);
       const last = Math.max(0, ...alive(s.drinks).filter(x => x.date === c.dayKey).map(x => x.updatedAt || 0));
-      if (c.now < from + slot * every + 30 && Date.now() - last > 60 * 60000) {
-        out.push({ key: `drink:${c.dayKey}:${slot}`, msg: { title: 'Kleine Trinkpause 💧', body: pick(['Magst du einen Schluck Wasser trinken? Deine Pflanze freut sich mit.', 'Zeit für ein Glas Wasser. Du und deine Pflanze habt es euch verdient.', 'Ein paar Schlucke tun gut. Trag sie gern ein, dann wächst deine Pflanze.']), tag: 'drink', tab: 'today' } });
+      if (c.now < from + slot * every + Math.min(30, every) && Date.now() - last > Math.min(60, every) * 60000) {
+        out.push({ key: `drink:${c.dayKey}:${every}:${slot}`, msg: { title: 'Kleine Trinkpause 💧', body: pick(['Magst du einen Schluck Wasser trinken? Deine Pflanze freut sich mit.', 'Zeit für ein Glas Wasser. Du und deine Pflanze habt es euch verdient.', 'Ein paar Schlucke tun gut. Trag sie gern ein, dann wächst deine Pflanze.']), tag: 'drink', tab: 'today' } });
       }
     }
   }

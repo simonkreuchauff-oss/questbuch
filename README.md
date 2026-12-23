@@ -23,7 +23,8 @@ Die App läuft im Browser auf iPhone, iPad, Android und PC, auch offline. Du bra
 - Deine Einträge liegen auf deinem Gerät und, wenn du angemeldet bist, in der Datenbank (Supabase). Wer die Datenbank verwaltet, kann sie dort technisch einsehen.
 - **Passwort vergessen?** Unter dem Anmeldeformular gibt es dafür einen Knopf. Deine Einträge gehen dabei nicht verloren.
 - „Abmelden“ gilt nur für das Gerät, auf dem du es antippst.
-- Unter Profil → „Sicherung speichern“ kannst du deine Daten jederzeit als Datei sichern.
+- Unter Profil → „Sicherung speichern“ kannst du deine Daten jederzeit als Datei sichern (ohne Fotos).
+- Fotos zu Quests kann kein anderes Konto sehen. Wer das Supabase-Projekt verwaltet, hat technisch Zugriff darauf, so wie auf alle anderen Einträge auch.
 
 ## Für Verwaltende: Neue Person einladen
 

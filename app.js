@@ -206,7 +206,7 @@
   //  updatedAt und werden beim Löschen nur markiert (deleted), damit
   //  die Synchronisation zwischen Geräten sauber zusammenführen kann.
   // -------------------------------------------------------------------
-  const COLLECTIONS = ['quests', 'completions', 'rewards', 'purchases', 'restDays', 'achievements', 'drops', 'levelRewards', 'meals', 'meds', 'lists', 'battles', 'gear', 'potions', 'drinks', 'plants', 'furniture', 'house'];
+  const COLLECTIONS = ['quests', 'completions', 'rewards', 'purchases', 'restDays', 'achievements', 'drops', 'levelRewards', 'meals', 'meds', 'lists', 'battles', 'gear', 'potions', 'drinks', 'plants', 'furniture', 'house', 'photos'];
 
   function emptyState() {
     const s = { settings: { name: '', avatar: '🧙‍♀️', updatedAt: 0 } };
@@ -1261,6 +1261,9 @@
   const PUSH_KEY = CFG.vapidPublicKey || '';
   const PUSH_DEFAULT = { morningOn: false, morning: '08:30', dailiesOn: false, dailies: '18:00', drinkOn: false, drinkEvery: 2, drinkFrom: '09:00', drinkTo: '20:00', reviewOn: true };
   const pushCfg = () => ({ ...PUSH_DEFAULT, ...(state.settings.push || {}) });
+  // Abstand der Trinkerinnerung in Minuten. drinkEvery (2 oder 3 Stunden) stammt aus v22 bis v32.
+  const DRINK_MIN = 15;
+  const drinkMins = (c) => Math.max(DRINK_MIN, c.drinkMins || (c.drinkEvery === 3 ? 180 : 120));
   const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const pushTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin'; } catch { return 'Europe/Berlin'; } };
   let appVersion = ''; // wird beim Start aus dem Offline-Speicher gelesen
@@ -1324,10 +1327,11 @@
           <button class="btn secondary small" data-action="push-test">Test senden</button><button class="btn secondary small" data-action="push-off">Ausschalten</button></div>`
       : `<p class="small" style="margin-top:0">Sanfte Erinnerungen, wenn du magst. Jedes Gerät entscheidet selbst, ob es welche bekommt.</p>
           <button class="btn small" data-action="push-on" ${sync.session ? '' : 'disabled'}>Auf diesem Gerät einschalten</button>${sync.session ? '' : '<p class="hint">Dafür musst du unten unter „Synchronisation“ angemeldet sein.</p>'}`;
+    const num = (id, max, step, val, label) => `<select id="${id}" aria-label="${label}">${Array.from({ length: max / step + 1 }, (_, i) => i * step).map(n => `<option ${n === val ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
     html += `<div class="pushopts">
       <label class="switch"><input type="checkbox" id="pu-morningOn" ${c.morningOn ? 'checked' : ''}><span>Morgengruß für den Tagesplan um ${t('pu-morning', c.morning)}</span></label>
       <label class="switch"><input type="checkbox" id="pu-dailiesOn" ${c.dailiesOn ? 'checked' : ''}><span>Offene Dailies um ${t('pu-dailies', c.dailies)}</span></label>
-      ${drinksOn() ? `<label class="switch"><input type="checkbox" id="pu-drinkOn" ${c.drinkOn ? 'checked' : ''}><span>Ans Trinken erinnern, alle <select id="pu-drinkEvery">${[2, 3].map(h => `<option value="${h}" ${c.drinkEvery === h ? 'selected' : ''}>${h}</option>`).join('')}</select> Stunden von ${t('pu-drinkFrom', c.drinkFrom)} bis ${t('pu-drinkTo', c.drinkTo)}</span></label>` : ''}
+      ${drinksOn() ? `<label class="switch"><input type="checkbox" id="pu-drinkOn" ${c.drinkOn ? 'checked' : ''}><span>Ans Trinken erinnern, alle ${num('pu-drinkH', 12, 1, Math.floor(drinkMins(c) / 60), 'Stunden')} Std. ${num('pu-drinkM', 55, 5, drinkMins(c) % 60, 'Minuten')} Min. von ${t('pu-drinkFrom', c.drinkFrom)} bis ${t('pu-drinkTo', c.drinkTo)}</span></label>` : ''}
       <label class="switch"><input type="checkbox" id="pu-reviewOn" ${c.reviewOn ? 'checked' : ''}><span>Wochenrückblick sonntags um 18 Uhr</span></label>
       <p class="hint">Uhrzeiten für einzelne Quests stellst du in der Quest ein. Erinnert wird nur an Offenes, an Ruhetagen bleibt es ganz still. Gilt für alle Geräte, auf denen Erinnerungen an sind.</p></div></div>`;
     return html;
@@ -1337,7 +1341,11 @@
     const c = pushCfg(), n = { ...c, tz: pushTz() };
     ['morningOn', 'dailiesOn', 'drinkOn', 'reviewOn'].forEach(k => { const x = v('pu-' + k); if (x !== undefined) n[k] = x; });
     ['morning', 'dailies', 'drinkFrom', 'drinkTo'].forEach(k => { const x = v('pu-' + k); if (x) n[k] = x; });
-    const ev = v('pu-drinkEvery'); if (ev) n.drinkEvery = Number(ev);
+    const h = v('pu-drinkH'), m = v('pu-drinkM');
+    if (h !== undefined) {
+      n.drinkMins = Math.max(DRINK_MIN, Number(h) * 60 + Number(m));
+      if (Number(h) * 60 + Number(m) < DRINK_MIN) toast(`Kürzer als ${DRINK_MIN} Minuten geht nicht`, `Ich habe ${DRINK_MIN} Minuten eingestellt.`);
+    }
     setSettings({ push: n });
   }
 
@@ -1649,14 +1657,134 @@
     setTimeout(() => askFeel(c.id), 700);
   }
 
+  // Die Erledigung, die gerade als Haken an der Quest zu sehen ist
+  const currentComp = (q) => compsFor(q.id)
+    .filter(c => q.type === 'daily' || perWeek(q) > 1 ? c.date === today() : q.type === 'weekly' ? c.week === weekKey() : true)
+    .sort((a, b) => b.ts - a.ts)[0];
+
+  // -------------------------------------------------------------------
+  //  Fotos zu erledigten Quests. Im Zustand steht nur der Eintrag (photos),
+  //  das Bild liegt auf dem Gerät (photos.js) und mit Konto zusätzlich im
+  //  privaten Supabase-Speicher unter <Konto-ID>/<Foto-ID>.jpg.
+  // -------------------------------------------------------------------
+  const PH = window.QB_PHOTO, PHOTO_BUCKET = 'quest-fotos', PHOTO_MAX = 3;
+  const photosOf = (cid) => alive('photos').filter(p => p.compId === cid).sort((a, b) => a.ts - b.ts);
+  const photoUrls = new Map(); // Foto-ID → Objekt-URL, gilt für die geöffnete App
+  const photoPath = (id) => `${owner}/${id}.jpg`;
+  const photoImg = (id) => {
+    const u = photoUrls.get(id);
+    if (!u) setTimeout(fillPhotos, 0);
+    return `<img ${u ? `src="${u}"` : `data-photo="${esc(id)}"`} alt="">`;
+  };
+  const photoLoads = new Map();
+  function photoUrl(id) {
+    if (photoUrls.has(id)) return Promise.resolve(photoUrls.get(id));
+    if (!photoLoads.has(id)) photoLoads.set(id, (async () => {
+      const who = owner;
+      let blob = await PH.load(id).catch(() => null);
+      if (!blob && sync.client && sync.session && sync.session.user.id === who) {
+        const { data } = await sync.client.storage.from(PHOTO_BUCKET).download(photoPath(id));
+        if (data) { blob = data; PH.save(id, blob).catch(() => {}); }
+      }
+      if (!blob || owner !== who) return null;
+      const u = URL.createObjectURL(blob);
+      photoUrls.set(id, u);
+      return u;
+    })().catch(() => null).finally(() => photoLoads.delete(id)));
+    return photoLoads.get(id);
+  }
+  function fillPhotos() {
+    document.querySelectorAll('img[data-photo]').forEach(async (im) => {
+      const id = im.dataset.photo;
+      im.removeAttribute('data-photo');
+      const u = await photoUrl(id);
+      if (u) im.src = u; else im.replaceWith(Object.assign(document.createElement('span'), { className: 'nophoto', textContent: '📷', title: 'Gerade nicht erreichbar' }));
+    });
+  }
+  let photoInput = null; // hängt außerhalb der Ansicht, damit ein Neuzeichnen die Auswahl nicht abbricht
+  function pickPhoto(cid, then) {
+    if (!PH || !state.completions[cid]) return;
+    if (photosOf(cid).length >= PHOTO_MAX) { toast(`Hier sind schon ${PHOTO_MAX} Fotos`, 'Lösche eins, wenn du es austauschen magst.'); return; }
+    if (photoInput) photoInput.remove();
+    photoInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true, id: 'photo-file' });
+    const who = owner;
+    photoInput.onchange = async () => {
+      const f = photoInput.files[0];
+      if (!f) return;
+      let blob;
+      try { blob = await PH.shrink(f); } catch { toast('Das Bild konnte nicht gelesen werden'); return; }
+      const c = state.completions[cid], id = uid();
+      if (owner !== who || !c || c.deleted) return;
+      try { await PH.save(id, blob); } catch { toast('Das Foto konnte nicht gespeichert werden', 'Vielleicht ist der Speicher auf dem Gerät voll.'); return; }
+      if (owner !== who) { PH.drop(id).catch(() => {}); return; }
+      photoUrls.set(id, URL.createObjectURL(blob));
+      put('photos', { id, compId: cid, questId: c.questId, title: c.title, date: c.date, ts: now() });
+      commit();
+      toast('Foto gespeichert 📷', 'Du findest es auch im Questbuch.');
+      if (then) then();
+    };
+    document.body.appendChild(photoInput);
+    photoInput.click();
+  }
+  function removePhoto(id) {
+    remove('photos', id);
+    PH.drop(id).catch(() => {});
+    const u = photoUrls.get(id);
+    if (u) { URL.revokeObjectURL(u); photoUrls.delete(id); }
+  }
+  function showPhoto(id, back) {
+    const p = state.photos[id];
+    if (!p || p.deleted) return;
+    openModal(`<h3>${esc(p.title)}</h3><p class="muted small" style="margin-top:0">${fmtDay(p.date)}</p>
+      <div class="bigphoto">${photoImg(id)}</div>
+      <div class="actions"><button class="btn secondary" data-m="del">Löschen</button><button class="btn" data-m="ok">${back ? 'Zurück' : 'Schließen'}</button></div>`, (el) => {
+      el.querySelector('[data-m=ok]').onclick = back || closeModal;
+      el.querySelector('[data-m=del]').onclick = () => confirmDialog('Dieses Foto löschen? Es verschwindet auf allen deinen Geräten.', 'Löschen', () => { removePhoto(id); commit(); if (back) back(); }, true);
+    });
+  }
+  // Hochladen, was noch fehlt, und Gelöschtes auch im Online-Speicher entfernen.
+  // up und gone zählen updatedAt nur um 1 weiter, damit eine Löschung auf einem anderen Gerät immer gewinnt.
+  let photoBusy = false, photoPause = 0, photoError = false;
+  async function photoSync() {
+    if (!PH || photoBusy || now() < photoPause || !sync.session || sync.session.user.id !== owner) return;
+    const who = owner, box = sync.client.storage.from(PHOTO_BUCKET);
+    const mark = (id, key) => {
+      const p = state.photos[id];
+      if (owner !== who || !p) return;
+      state.photos[id] = { ...p, [key]: true, updatedAt: (p.updatedAt || 0) + 1 };
+      saveLocal(); scheduleSync();
+    };
+    photoBusy = true;
+    try {
+      for (const p of Object.values(state.photos)) {
+        if (owner !== who) return;
+        if (p.deleted && !p.gone) {
+          PH.drop(p.id).catch(() => {});
+          const { error } = await box.remove([`${who}/${p.id}.jpg`]);
+          if (error) throw error;
+          mark(p.id, 'gone');
+        } else if (!p.deleted && !p.up) {
+          const blob = await PH.load(p.id).catch(() => null);
+          if (!blob) continue; // liegt auf dem Gerät, das es aufgenommen hat
+          const { error } = await box.upload(`${who}/${p.id}.jpg`, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+          if (error && !/exist|duplicate/i.test(error.message || '')) throw error;
+          mark(p.id, 'up');
+        }
+      }
+      photoError = false;
+    } catch (err) {
+      console.warn('Fotos konnten nicht abgeglichen werden', err);
+      photoError = true;
+      photoPause = now() + 5 * 60000; // nicht jede Minute neu versuchen
+    } finally { photoBusy = false; }
+  }
+
   function undoQuest(qid) {
     const q = state.quests[qid];
     if (!q) return;
-    const cs = compsFor(qid)
-      .filter(c => q.type === 'daily' || perWeek(q) > 1 ? c.date === today() : q.type === 'weekly' ? c.week === weekKey() : true)
-      .sort((a, b) => b.ts - a.ts);
-    const c = cs[0];
+    const c = currentComp(q);
     if (!c) return;
+    photosOf(c.id).forEach(p => removePhoto(p.id));
     remove('completions', c.id);
     if (c.dropId) remove('drops', c.dropId);
     if (c.furnId) remove('furniture', c.furnId);
@@ -1795,8 +1923,15 @@
             ${xpBadge(d.xp)}
             ${extra}
           </div>
+          ${done && !opts.manage ? photoStrip(currentComp(q)) : ''}
         </div>
       </div>`;
+  }
+  function photoStrip(c) {
+    if (!PH || !c) return '';
+    const ps = photosOf(c.id);
+    return `<div class="q-photos">${ps.map(p => `<button class="thumb" data-action="photo-show" data-id="${p.id}" aria-label="Foto ansehen">${photoImg(p.id)}</button>`).join('')}
+      ${ps.length < PHOTO_MAX ? `<button class="photoadd" data-action="photo-add" data-id="${c.id}" aria-label="Foto hinzufügen">📷${ps.length ? ' +' : ' Foto dazu'}</button>` : ''}</div>`;
   }
 
   function greeting() {
@@ -2043,14 +2178,14 @@
 
     // Questbuch: Übersicht über Quests und Kämpfe
     html += `<h2 class="section">Mein Questbuch</h2><button class="card bookcard" data-action="book"><span>${ico('item', 'book', 64) || '📖'}</span>
-      <span class="grow"><b>Buch aufschlagen</b><span class="muted small">Was du wann geschafft hast und wie oft</span></span></button>`;
+      <span class="grow"><b>Buch aufschlagen</b><span class="muted small">Was du wann geschafft hast, mit deinen Fotos</span></span></button>`;
 
     html += `<h2 class="section">Sicherung</h2><div class="card">
       <div class="row" style="gap:8px; flex-wrap:wrap">
         <button class="btn secondary small" data-action="export">⬇️ Sicherung speichern</button>
         <label class="btn secondary small" style="cursor:pointer">⬆️ Sicherung laden<input type="file" id="import-file" accept="application/json,.json" hidden></label>
       </div>
-      <p class="hint">Beim Laden einer Sicherung wird nichts überschrieben, sondern zusammengeführt.</p>
+      <p class="hint">Beim Laden einer Sicherung wird nichts überschrieben, sondern zusammengeführt. Fotos sind in der Datei nicht enthalten.</p>
     </div>
     <h2 class="section">Neu anfangen</h2><div class="card">
       <p class="small" style="margin-top:0">Du möchtest noch einmal bei Level 1 starten? Deine Quests und alles Gesammelte bleiben.</p>
@@ -2088,13 +2223,19 @@
       <b>${parseKey(month + '-01').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</b>
       <button class="btn small secondary" data-month="${step(1)}" aria-label="Nächster Monat" ${month >= today().slice(0, 7) ? 'disabled' : ''}>›</button></div>`;
     const empty = (t) => `<p class="muted small center">${t}</p>`;
+    // Mit Foto: kleine Vorschau zum Ansehen, sonst eine Kamera zum Hinzufügen
+    const cam = (c) => {
+      if (!PH) return '';
+      const p = photosOf(c.id)[0];
+      return p ? `<button class="thumb mini" data-pic="${p.id}" aria-label="Foto ansehen">${photoImg(p.id)}</button>` : `<button class="bx" data-addpic="${c.id}" aria-label="Foto hinzufügen">📷</button>`;
+    };
     let page = '';
     const q = quest && bookQuests().find(x => x.key === quest);
     if (view === 'quests' && q) {
       const show = q.list.slice(0, 200);
       page = `<button class="linkbtn small" data-back="1">‹ Alle Quests</button><h4>${esc(q.title)}</h4>
         <p class="booksum"><b>${q.list.length} ×</b> geschafft${q.list.length > 1 ? `, zum ersten Mal am ${fmtDay(q.list[q.list.length - 1].date)}` : ''}</p>
-        ${show.map(c => `<div class="bl"><span class="grow">${fmtDay(c.date)}</span><span class="muted small">${fmtClock(c.ts)}</span>${X('completions', c.id)}</div>`).join('')}
+        ${show.map(c => `<div class="bl"><span class="grow">${fmtDay(c.date)}</span><span class="muted small">${fmtClock(c.ts)}</span>${cam(c)}${X('completions', c.id)}</div>`).join('')}
         ${q.list.length > 200 ? empty(`und ${q.list.length - 200} frühere`) : ''}
         <button class="linkbtn small" data-hidequest="1" style="margin-top:10px">Alle Einträge dieser Quest ausblenden</button>`;
     } else if (view === 'quests') {
@@ -2110,7 +2251,15 @@
       alive('restDays').forEach(x => { const k = x.date || x.id; if (k.startsWith(month) && parseKey(k).getTime() + 86400000 > (state.settings.bookFrom || 0)) days[k] = days[k] || []; });
       page = pager + (Object.keys(days).sort().reverse().map(k => `<h4>${fmtDay(k)}</h4>` +
         (state.restDays[k] && !state.restDays[k].deleted ? `<div class="bl"><span>${ico('ui', 'rest', 16)}</span><span class="grow">Ruhetag</span></div>` : '') +
-        days[k].sort((a, b) => b.ts - a.ts).map(c => `<div class="bl"><span>${srcIcon(c.source)}</span><span class="grow">${esc(c.title)}</span><span class="xp small">+${c.xp}</span><span class="muted small">${fmtClock(c.ts)}</span>${X('completions', c.id)}</div>`).join('')).join('') || empty('In diesem Monat steht hier nichts.'));
+        days[k].sort((a, b) => b.ts - a.ts).map(c => `<div class="bl"><span>${srcIcon(c.source)}</span><span class="grow">${esc(c.title)}</span><span class="xp small">+${c.xp}</span><span class="muted small">${fmtClock(c.ts)}</span>${cam(c)}${X('completions', c.id)}</div>`).join('')).join('') || empty('In diesem Monat steht hier nichts.'));
+    } else if (view === 'photos') {
+      const shown = (p) => { const c = state.completions[p.compId]; return !c || c.deleted || inBook(c); };
+      const all = alive('photos').filter(shown), ps = all.filter(p => p.date.startsWith(month)).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : b.ts - a.ts);
+      const wait = sync.session ? alive('photos').filter(p => !p.up).length : 0;
+      page = pager + (ps.length ? `<div class="gallery">${ps.map(p => `<button data-pic="${p.id}">${photoImg(p.id)}<small>${esc(p.title)}</small></button>`).join('')}</div>`
+        : empty(all.length ? 'In diesem Monat gibt es noch keine Fotos.' : 'Noch keine Fotos. Bei einer erledigten Quest kannst du auf 📷 tippen und eins dazulegen.')) +
+        (!sync.session ? empty('Ohne Anmeldung bleiben Fotos nur auf diesem Gerät.')
+          : photoError && wait ? empty(`${wait === 1 ? 'Ein Foto liegt' : wait + ' Fotos liegen'} bisher nur auf dem Gerät, mit dem du ${wait === 1 ? 'es' : 'sie'} gemacht hast. Die App versucht es bald wieder.`) : '');
     } else {
       const fs = alive('battles').filter(b => inBook(b) && AR && AR.MONSTERS[b.mon] && dateKey(new Date(b.ts)).startsWith(month)).sort((a, b) => b.ts - a.ts);
       const wins = fs.filter(b => b.win).length;
@@ -2119,7 +2268,7 @@
     }
     const hidden = (state.settings.bookFrom || 0) > 0 || [...alive('completions'), ...alive('battles')].some(x => x.hidden);
     const old = $('#modal-root .bookpage'), top = old && old.dataset.k === view + month + quest ? old.scrollTop : 0;
-    openModal(`<h3>Mein Questbuch</h3><div class="chips">${btn('quests', 'Quests')}${btn('days', 'Tage')}${btn('fights', 'Kämpfe')}</div>
+    openModal(`<h3>Mein Questbuch</h3><div class="chips">${btn('quests', 'Quests')}${btn('days', 'Tage')}${PH ? btn('photos', 'Fotos') : ''}${btn('fights', 'Kämpfe')}</div>
       <div class="bookpage" data-k="${esc(view + month + quest)}">${page}</div>
       <div class="bookfoot"><button class="linkbtn small" data-clear="1">Buch leeren</button>${hidden ? '<button class="linkbtn small" data-restore="1">Ausgeblendetes zeigen</button>' : ''}</div>
       <div class="actions"><button class="btn" data-close="1">Zuklappen</button></div>`, (el) => {
@@ -2134,6 +2283,8 @@
         else if (s.month) openBook(view, s.month);
         else if (s.quest) openBook('quests', month, s.quest);
         else if (s.back) openBook('quests', month);
+        else if (s.pic) showPhoto(s.pic, () => openBook(view, month, quest));
+        else if (s.addpic) pickPhoto(s.addpic, () => openBook(view, month, quest));
         else if (s.hide) { const x = state[s.hide][s.id]; if (x) { put(s.hide, { ...x, hidden: true }); commit(); } openBook(view, month, quest); }
         else if (s.hidequest) confirmDialog('Alle Einträge dieser Quest ausblenden? XP und Münzen behältst du.', 'Ausblenden', () => {
           q.list.forEach(c => put('completions', { ...c, hidden: true })); commit(); openBook('quests', month);
@@ -2561,9 +2712,12 @@
       }
       case 'undo': {
         const q = state.quests[id];
-        confirmDialog(`„${q ? q.title : ''}“ wieder als offen markieren?`, 'Rückgängig', () => undoQuest(id));
+        const cc = q && currentComp(q), n = cc ? photosOf(cc.id).length : 0;
+        confirmDialog(`„${q ? q.title : ''}“ wieder als offen markieren?${n ? (n === 1 ? ' Das Foto dazu wird dabei gelöscht.' : ` Die ${n} Fotos dazu werden dabei gelöscht.`) : ''}`, 'Rückgängig', () => undoQuest(id));
         break;
       }
+      case 'photo-add': pickPhoto(id); break;
+      case 'photo-show': showPhoto(id); break;
       case 'edit-quest': if (state.quests[id]) questEditor(state.quests[id]); break;
       case 'review': showReview(); break;
       case 'diff-yes': case 'diff-no': {
@@ -2837,6 +2991,7 @@
       sync.last = new Date();
       sync.status = 'ok';
       if (localChanged && !modalOpen) render(); else renderHero();
+      photoSync();
     } catch (err) {
       console.warn('Sync-Fehler', err);
       setSyncStatus('offline');
@@ -2854,6 +3009,9 @@
     state = loadLocal();
     // Offene Dialoge gehören noch zum vorherigen Konto
     eventQueue.length = 0;
+    photoUrls.forEach(u => URL.revokeObjectURL(u));
+    photoUrls.clear();
+    photoPause = 0; photoError = false;
     if (modalOpen) closeModal();
     planOpen = false;
     lastDay = today();

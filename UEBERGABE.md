@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v32`.*
+*Stand: Version `questbuch-v33`.*
 
 ## 1. Worum es geht
 
@@ -44,7 +44,8 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 | `config.js` | `window.QUEST_CONFIG = { supabaseUrl, supabaseAnonKey, appName, passwordReset, vapidPublicKey }` (nur öffentliche Schlüssel) |
 | `sw.js` | Offline-Speicher. **Bei Änderungen `CACHE` hochzählen und neue Dateien in `ASSETS` eintragen** |
 | `manifest.webmanifest`, `icons/` | Installation als App |
-| `supabase/` | Erinnerungen: `push.sql` (Tabellen), `push-zeitplan.sql` (alle 5 Minuten), `functions/erinnerungen/index.ts` (Supabase-Funktion, sendet per `jsr:@negrel/webpush`) |
+| `photos.js` | Fotos zu Quests: Speicher auf dem Gerät (IndexedDB) und Verkleinern |
+| `supabase/` | Fotos: `fotos.sql` (privater Speicher mit Zugriffsregeln). Erinnerungen: `push.sql` (Tabellen), `push-zeitplan.sql` (alle 5 Minuten), `functions/erinnerungen/index.ts` (Supabase-Funktion, sendet per `jsr:@negrel/webpush`) |
 | `tools/push-schluessel.ps1` | erzeugt die Schlüssel für Push (der geheime Teil kommt nur in Supabase) |
 | `PUSH-EINRICHTUNG.md` | Schritt-für-Schritt-Anleitung für die Erinnerungen |
 | `fonts/` | selbst gehostete Schriften |
@@ -97,7 +98,7 @@ state = {
               petNames: { [petId]: eigener Name, höchstens 24 Zeichen },
               roomWall, roomFloor (gewählte Tapete und Boden, z. B. `wall-stars`),
               freshFrom (Zeitpunkt des Neuanfangs, 0 = keiner), freshBefore: { alloc, petAlloc },
-              push: { tz, morningOn, morning, dailiesOn, dailies, drinkOn, drinkEvery (2|3), drinkFrom, drinkTo } },
+              push: { tz, morningOn, morning, dailiesOn, dailies, drinkOn, drinkMins (Abstand in Minuten, ab 15; ältere Stände haben drinkEvery 2|3 Stunden), drinkFrom, drinkTo } },
   quests (optional steps: [{ id, text, doneFor }], optional remind: { time, hide, day (weekly, 1–7) | date (once) }), completions (optional mult), rewards, purchases, restDays, achievements, drops, levelRewards,
   meals:   { [YYYY-MM-DD-slot]: { date, slot: breakfast|lunch|dinner, ts, paid?, cost? } },
   meds:    { [id]: { ts } },
@@ -107,6 +108,7 @@ state = {
   potions: { [id]: { potionId, ts, cost, usedTs? } },
   drinks:  { [YYYY-MM-DD-pflanzenId]: { date, plant, log: [ml, …] } },
   plants:  { [id]: { kind, ts } },
+  photos:  { [id]: { compId, questId, title, date, ts, up? (hochgeladen), gone? (auch online gelöscht) } }, // Bild selbst: photos.js und Supabase-Speicher
   furniture: { [id]: { itemId, ts, cost, source: shop|quest } },
   house:   { [id]: { kind: furn|plant|item|tro, ref, u, v, dir?, z?, on?, slot? } }
 }
@@ -130,6 +132,7 @@ state = {
 - **Serie:** Tage mit mindestens einer erledigten Quest oder einem Ruhetag.
 - **Freischalten im Laden** (`SHOP_LEVEL` in `app.js`): Ausrüstung, Möbel, Tapeten und Böden kommen nach und nach bis Level 10 dazu. Zu sehen ist nur die nächste Stufe („ab Level 5“). Tränke gibt es immer. Besitz bleibt immer nutzbar, Funde und Beute sind nicht ans Level gebunden.
 - **Neuanfang** (Profil): setzt nur `freshFrom`. XP und Münzen zählen dann ab diesem Zeitpunkt, alle Datensätze bleiben. Geschenke beim Aufstieg gibt es danach wieder (`levelRewards` mit Zusatz). Lässt sich zurücknehmen.
+- **Fotos zu Quests:** Bis zu drei pro Erledigung, hinzufügen an der erledigten Quest oder später im Questbuch, Galerie dort unter „Fotos“. Vor dem Speichern auf 1280 px verkleinert, Ortsangaben fallen dabei weg. Das Bild liegt auf dem Gerät (IndexedDB) und mit Konto im privaten Bucket `quest-fotos` unter `<Konto-ID>/<Foto-ID>.jpg` (`supabase/fotos.sql`). `photoSync` läuft nach jedem Abgleich, lädt Fehlendes hoch und entfernt Gelöschtes. Rückgängigmachen einer Quest löscht ihre Fotos (mit Hinweis). Keine Punkte für Fotos. Nicht in der Sicherungsdatei.
 - **XP-Bonus:** Nach eingetragener Einnahme gilt 24 Stunden lang **×1,2 auf XP** (nicht auf Münzen). Der Faktor wird in der Erledigung gespeichert (`xp`, `mult`). Anzeige im Banner und an den Quests.
 - **Kleine Schritte:** bis zu 8 je Quest, reine Merkhilfe ohne eigene XP. Ein Haken gilt für den Zeitraum in `doneFor` (Tag, Wochenbeginn oder `once`), bei Dailies und Weeklies ist er danach von selbst wieder offen. Die Quest lässt sich auch ohne alle Schritte abhaken.
 - **Tageswechsel:** Standard Mitternacht, im Profil bis 5 Uhr verschiebbar. Alles Tagesbezogene nutzt `today()`, `weekKey()` und `weekday()`, nie direkt `new Date()`.
@@ -142,7 +145,7 @@ state = {
 - **Tapeten und Böden** (`LOOKS` in `house.js`): 6 Tapeten und 5 Böden, je einer gehört allen, die anderen kosten 80–150 Münzen. Gekaufte liegen mit in `furniture` (`itemId` wie `wall-stars`), gewählt wird über `settings.roomWall` und `settings.roomFloor`.
 - **Möbel:** 19 Stück, 50–260 Münzen, mehrfach kaufbar. Nach einer Quest findet man mit 40 % der normalen Fund-Chance (`FURN_SHARE`) eins, das noch fehlt.
 - **Questbuch** (Profil): Übersicht nach Quest (mit Anzahl), nach Tag und nach Kampf. Ausgelassene Tage werden nicht gezeigt. „Ausblenden“ setzt nur `hidden: true`, „Buch leeren“ setzt `bookFrom`. XP, Münzen und Trophäen bleiben, beides lässt sich wieder einblenden. Die Datensätze selbst werden dabei nicht gelöscht.
-- **Erinnerungen (Push):** Im Profil pro Gerät einschaltbar (Tabelle `push_subs`, Abmelden meldet das Gerät mit ab). Uhrzeiten in `settings.push` gelten für alle Geräte: Morgengruß (nur wenn der Tagesplan leer ist), offene Dailies (nur wenn welche offen sind), Trinken alle 2 oder 3 Stunden im Zeitfenster (nicht innerhalb einer Stunde nach einem Eintrag, nur wenn Trinken an ist), dazu pro Quest `remind` (nur solange offen, Titel auf Wunsch verborgen). An Ruhetagen kommt nichts. Die Funktion `erinnerungen` rechnet Tag, Woche und Tageswechsel wie die App, eine Uhrzeit ist bis 30 Minuten danach „dran“, jede Erinnerung geht höchstens einmal raus (`push_sent`). „Test senden“ ruft dieselbe Funktion mit `{ test: true }` auf.
+- **Erinnerungen (Push):** Im Profil pro Gerät einschaltbar (Tabelle `push_subs`, Abmelden meldet das Gerät mit ab). Uhrzeiten in `settings.push` gelten für alle Geräte: Morgengruß (nur wenn der Tagesplan leer ist), offene Dailies (nur wenn welche offen sind), Trinken in frei wählbarem Abstand ab 15 Minuten im Zeitfenster (nicht kurz nach einem Eintrag: Abstand, höchstens eine Stunde; nur wenn Trinken an ist), dazu pro Quest `remind` (nur solange offen, Titel auf Wunsch verborgen). An Ruhetagen kommt nichts. Die Funktion `erinnerungen` rechnet Tag, Woche und Tageswechsel wie die App, eine Uhrzeit ist bis 30 Minuten danach „dran“, jede Erinnerung geht höchstens einmal raus (`push_sent`). „Test senden“ ruft dieselbe Funktion mit `{ test: true }` auf.
 - **Kampfmarken:** Jede erledigte Quest gibt eine, jeder Kampf kostet eine (Zählung ab `arenaSince`). Ohne Marke ist „Kämpfen“ gesperrt. Es gibt keinen Timer.
 
 ### Arena (Logik in `arena.js`)
@@ -174,7 +177,6 @@ state = {
 
 ## 8. Offene Ideen (noch nicht entschieden)
 
-- **Fotos zu erledigten Quests** (privat, Supabase Storage mit Zugriffsregeln, klein gerechnet, an der Erledigung und in einer Galerie)
 - Eigene Bilder (per Bildgenerator) für Ausrüstung, Tränke, Avatare, Fundstücke; die App zeigt ein Bild, wenn es da ist, sonst die Zeichnung
 - Ausrüstung für den Begleiter
 - Weitere Bosse, Beute-Feinschliff, Balance nach echtem Spielen
@@ -196,6 +198,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v33:** Fotos zu erledigten Quests mit Galerie im Questbuch (**einmalig `supabase/fotos.sql` ausführen**, vorher bleiben Fotos auf dem Gerät). Trinkerinnerung in Stunden und Minuten ab 15 Minuten (**Supabase-Funktion `erinnerungen` neu bereitstellen**).
 - **v32:** Kampf-Fenster zeigt den eigenen Charakter (Brustbild), wenn er als Avatar gewählt ist und kein Bild hochgeladen wurde (vorher nur das Klassen-Symbol).
 - **v31:** Sammlung: „Zuhause“ steht jetzt rechts hinter Erfolge, Inventar und Trophäen (öffnet weiter als Erstes).
 - **v30:** Charakter gestalten (`charmaker.js`): eigene Ganzkörper-Figur mit Hautton, 7 Ausdrücken, Bart, Brille, 8 Frisuren in 13 Haarfarben, Oberteil, Unterteil, Jacke, Kopf, Hals, Schuhen (Kleidung in 14 Farben) und einem Gegenstand in der Hand. Aussehen in `settings.look`, aktiv mit `settings.avatar = 'look'` (Brustbild in Kopfzeile, Profil, Arena). Seite über Profil → „Charakter gestalten“ (Würfeln, alles sofort gespeichert). Freischalten: Grundset frei; Laden-Teile („Kleiderschrank“, mit Level) liegen in `gear` als `w-slot-teil` und kommen auch als Fund nach Quests (`WEAR_SHARE`, `c.wearId`, Rückgängig entfernt sie); Arena-Teile (Kettenhemd, Helm, Schwert …) mit der passenden Ausrüstung im Besitz; Jahreszeit-Teile mit 10/25/50 erledigten Quests in der Jahreszeit (über alle Jahre gezählt, bleiben für immer). Die Figur steht im Zimmer oder Garten (`home-me`, `kind: 'me'`, verschiebbar, nicht auf Möbeln) und liegt nachts im Bett, wenn eins da ist (nur der Kopf auf dem Kissen, `sleeper()` in `house.js`).
