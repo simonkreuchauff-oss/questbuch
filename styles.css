@@ -649,3 +649,8 @@ label.switch input.timein, .pushopts select { width: auto; height: auto; display
 .cm-season { gap: 10px; margin-top: 8px; align-items: center; }
 .cm-season .xpbar { margin-top: 4px; }
 .qbchar { overflow: hidden; }
+/* Zahl der Kampfmarken am Arena-Reiter, Hinweisleiste */
+#tabs button[data-n] { position: relative; }
+#tabs button[data-n]::after { content: attr(data-n); position: absolute; top: 0; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--gold-bright); color: #2d1b0f; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
+.fightbar { width: max-content; }
+.barx { flex: none; width: 36px; height: 36px; background: none; border: none; color: inherit; font-size: 15px; }

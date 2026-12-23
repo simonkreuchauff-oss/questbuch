@@ -1060,13 +1060,16 @@
       trophy = Math.random() < AR.TROPHY_CHANCE;
       if (Math.random() < stage.chance) {
         const gid = pick(stage.pool), it = AR.GEAR[gid];
-        if (gearOwned(gid)) { const extra = Math.round(it.price * 0.3); coins += extra; loot = { name: it.name, dup: true, extra }; }
-        else { put('gear', { id: gid, itemId: gid, ts: now(), cost: 0, source: 'drop' }); loot = { name: it.name, dup: false }; }
+        if (gearOwned(gid)) { const extra = Math.round(it.price * 0.3); coins += extra; loot = { id: gid, name: it.name, dup: true, extra }; }
+        else { put('gear', { id: gid, itemId: gid, ts: now(), cost: 0, source: 'drop' }); loot = { id: gid, name: it.name, dup: false }; }
       }
     }
     put('battles', { id: uid(), ts: now(), mon: monId, win: r.win, coins, seed, ...(pot ? { potion: pot } : {}), ...(loot ? { loot: loot.name } : {}), ...(trophy ? { trophy: true } : {}) });
     commit();
     fightModal(ps, mon, r, coins, pst, loot, pot, trophy);
+    // Funde kommen nach dem Kampf-Fenster einzeln zum Anschauen
+    if (loot) eventQueue.push({ kind: 'gear', id: loot.id, extra: loot.extra });
+    if (trophy) eventQueue.push({ kind: 'trophy', mon: mon.id });
   }
 
   function fightLine(e, mon, pname) {
@@ -1267,7 +1270,11 @@
   const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const pushTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin'; } catch { return 'Europe/Berlin'; } };
   let appVersion = ''; // wird beim Start aus dem Offline-Speicher gelesen
-  let pushDevice = null; // ist dieses Gerät angemeldet? null = noch nicht geprüft
+  let pushDevice = location.protocol === 'https:' && 'serviceWorker' in navigator ? null : false; // ist dieses Gerät angemeldet? null = noch nicht geprüft
+  // Merkt sich pro Gerät, für welches Konto Erinnerungen gewünscht sind. Verliert das Gerät
+  // seine Anmeldung (kommt beim iPhone vor), meldet pushHeal es beim Öffnen wieder an.
+  const PUSH_WANT = 'questbuch.push';
+  let pushLost = false, pushHealAt = 0;
   let pushBusy = false;
   const b64uToBytes = (s) => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
   async function pushSub() {
@@ -1279,6 +1286,45 @@
     try { pushDevice = !!(await pushSub()); } catch { pushDevice = false; }
     if (tab === 'profile' && !modalOpen) render();
   }
+  async function pushRegister(sub) {
+    const j = sub.toJSON();
+    const { error } = await sync.client.from('push_subs').upsert({ endpoint: j.endpoint, user_id: sync.session.user.id, p256dh: j.keys.p256dh, auth: j.keys.auth, updated_at: new Date().toISOString() }, { onConflict: 'endpoint' });
+    if (error) throw error;
+    lsSet(PUSH_WANT, sync.session.user.id);
+    pushDevice = true; pushLost = false;
+  }
+  const pushSubscribe = (reg) => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(PUSH_KEY) });
+  async function pushHeal() {
+    if (!PUSH_KEY || !pushSupported() || pushBusy || !sync.client || !sync.session || sync.session.user.id !== owner || now() - pushHealAt < 6 * 3600000) return;
+    const who = owner, wanted = lsGet(PUSH_WANT) === who;
+    pushBusy = true;
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) return;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub && !wanted) { pushHealAt = now(); return; } // hier waren nie welche an
+      if (sub) {
+        // Kennt der Server das Gerät noch? Er entfernt es, wenn die Anmeldung abgelaufen ist.
+        const { data, error } = await sync.client.from('push_subs').select('endpoint').eq('endpoint', sub.endpoint);
+        if (error) return; // offline, später noch einmal
+        pushHealAt = now();
+        if (data && data.length) { lsSet(PUSH_WANT, who); pushDevice = true; pushLost = false; return; }
+        await sub.unsubscribe();
+        sub = null;
+        lsSet(PUSH_WANT, who);
+      }
+      pushHealAt = now();
+      pushDevice = false; pushLost = true; // gilt, falls das Gerät es nicht ohne Antippen erlaubt
+      if (Notification.permission !== 'granted') return;
+      await navigator.serviceWorker.ready;
+      sub = await pushSubscribe(reg);
+      if (owner !== who || !sync.session) { await sub.unsubscribe(); return; }
+      await pushRegister(sub);
+    } catch (err) { console.warn('Erinnerungen konnten nicht erneuert werden', err); }
+    finally { pushBusy = false; if (!modalOpen && ['today', 'profile'].includes(tab)) render(); }
+  }
+  const pushLostCard = () => !pushLost || !sync.session ? '' : `<div class="card banner small">🔔 Deine Erinnerungen sind auf diesem Gerät ausgegangen.
+    <div class="row" style="gap:8px; margin-top:8px; flex-wrap:wrap"><button class="btn small" data-action="push-on">Wieder einschalten</button><button class="btn secondary small" data-action="push-forget">Aus lassen</button></div></div>`;
   async function pushOn() {
     if (!sync.client || !sync.session) { toast('Erst anmelden', 'Erinnerungen brauchen die Anmeldung unter „Synchronisation“.'); return; }
     if (pushBusy) return;
@@ -1287,11 +1333,7 @@
       const perm = await Notification.requestPermission();
       if (perm !== 'granted') { toast('Keine Erlaubnis', 'Du kannst Mitteilungen in den Einstellungen des Geräts erlauben.'); return; }
       const reg = await navigator.serviceWorker.ready;
-      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(PUSH_KEY) });
-      const j = sub.toJSON();
-      const { error } = await sync.client.from('push_subs').upsert({ endpoint: j.endpoint, user_id: sync.session.user.id, p256dh: j.keys.p256dh, auth: j.keys.auth, updated_at: new Date().toISOString() }, { onConflict: 'endpoint' });
-      if (error) throw error;
-      pushDevice = true;
+      await pushRegister((await reg.pushManager.getSubscription()) || await pushSubscribe(reg));
       setSettings({ push: { ...pushCfg(), tz: pushTz() } });
       toast('Erinnerungen sind an 🔔', 'Stell unten ein, woran du erinnert werden möchtest.');
     } catch (err) {
@@ -1306,7 +1348,8 @@
         if (sync.client && sync.session) await sync.client.from('push_subs').delete().eq('endpoint', sub.endpoint);
         await sub.unsubscribe();
       }
-      pushDevice = false;
+      pushDevice = false; pushLost = false;
+      lsSet(PUSH_WANT, '');
       if (!quiet) { toast('Erinnerungen auf diesem Gerät aus'); render(); }
     } catch (err) { console.error(err); if (!quiet) toast('Hat nicht geklappt', 'Versuch es gleich noch einmal.'); }
   }
@@ -1325,6 +1368,7 @@
     html += pushDevice
       ? `<div class="row" style="gap:8px; flex-wrap:wrap"><div class="grow small">🔔 Auf diesem Gerät an</div>
           <button class="btn secondary small" data-action="push-test">Test senden</button><button class="btn secondary small" data-action="push-off">Ausschalten</button></div>`
+      : pushDevice === null ? '<p class="small muted" style="margin-top:0">Einen Moment, wird geprüft …</p>'
       : `<p class="small" style="margin-top:0">Sanfte Erinnerungen, wenn du magst. Jedes Gerät entscheidet selbst, ob es welche bekommt.</p>
           <button class="btn small" data-action="push-on" ${sync.session ? '' : 'disabled'}>Auf diesem Gerät einschalten</button>${sync.session ? '' : '<p class="hint">Dafür musst du unten unter „Synchronisation“ angemeldet sein.</p>'}`;
     const num = (id, max, step, val, label) => `<select id="${id}" aria-label="${label}">${Array.from({ length: max / step + 1 }, (_, i) => i * step).map(n => `<option ${n === val ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
@@ -1651,6 +1695,8 @@
       events.unshift({ kind: 'level', level: L, item });
     }
     events.push(...checkAchievements());
+    if (arenaIntroDue()) events.push({ kind: 'arena' });
+    else setTimeout(fightBar, 1500);
     commit();
     toast(`+${c.xp} XP${mult > 1 ? ' (×' + fmtMult(mult) + ')' : ''} · +${c.coins} 🪙`, pick(PRAISE) + (charOf() ? ' · +1 Kampfmarke' : ''));
     if (events.length) queueEvents(events);
@@ -1779,6 +1825,24 @@
     } finally { photoBusy = false; }
   }
 
+  // Hinweis auf die Arena: beim ersten Mal als Fenster, danach höchstens einmal am Tag als kleine Leiste.
+  // Wer schon gekämpft hat, bekommt das Fenster nicht mehr.
+  const FIGHT_HINT = 'questbuch.fighthint';
+  const arenaIntroDue = () => !!AR && !state.settings.fightHint && !alive('battles').length;
+  const openArena = () => { tab = 'arena'; render(); window.scrollTo(0, 0); };
+  function fightBar(tries = 40) {
+    const key = owner + '|' + today();
+    if (!AR || !charOf() || tab === 'arena' || !fightTokens() || lsGet(FIGHT_HINT) === key) return;
+    if (modalOpen || eventQueue.length || document.querySelector('.updatebar')) { if (tries) setTimeout(() => fightBar(tries - 1), 1000); return; }
+    lsSet(FIGHT_HINT, key);
+    const n = fightTokens(), bar = document.createElement('div');
+    bar.className = 'updatebar fightbar';
+    bar.innerHTML = `<span>⚔️ ${n === 1 ? 'Eine Kampfmarke wartet' : n + ' Kampfmarken warten'} auf dich.</span><button class="btn small" data-go="1">Zur Arena</button><button class="barx" aria-label="Schließen">✕</button>`;
+    bar.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; bar.remove(); if (b.dataset.go) openArena(); });
+    document.body.appendChild(bar);
+    setTimeout(() => bar.remove(), 12000);
+  }
+
   function undoQuest(qid) {
     const q = state.quests[qid];
     if (!q) return;
@@ -1851,6 +1915,9 @@
     const fn = { today: viewToday, quests: viewQuests, arena: viewArena, rewards: viewRewards, collection: viewCollection, profile: viewProfile }[tab];
     v.innerHTML = fn();
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    const marks = AR && charOf() ? fightTokens() : 0, at = document.querySelector('#tabs [data-tab=arena]');
+    if (marks) { at.dataset.n = marks > 9 ? '9+' : marks; at.setAttribute('aria-label', `Arena, ${marks} ${marks === 1 ? 'Kampfmarke' : 'Kampfmarken'}`); }
+    else { delete at.dataset.n; at.removeAttribute('aria-label'); }
     $('#fab').classList.toggle('hidden', !['today', 'quests'].includes(tab));
   }
 
@@ -1962,6 +2029,7 @@
       html += `<div class="card small">🎉 Heute geschafft: <b>${todayComps.length}</b> ${todayComps.length === 1 ? 'Quest' : 'Quests'} · <span class="xp">${xp} XP</span></div>`;
     }
 
+    html += pushLostCard();
     html += dayCards();
     html += reviewCard();
     html += diffSuggestionCard();
@@ -2298,12 +2366,13 @@
     });
   }
 
-  function openModal(html, onMount) {
+  // stay: Tippen daneben schließt nicht (für Funde und Erfolge, die man sonst leicht verpasst)
+  function openModal(html, onMount, stay = false) {
     const root = $('#modal-root');
     root.innerHTML = `<div class="backdrop"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
     modalOpen = true;
     const bd = root.firstElementChild;
-    bd.addEventListener('click', (e) => { if (e.target === bd) closeModal(); });
+    bd.addEventListener('click', (e) => { if (e.target === bd && !stay) closeModal(); });
     if (onMount) onMount(bd.firstElementChild);
   }
   function closeModal() {
@@ -2630,6 +2699,21 @@
       html = `<div class="celebrate"><p>Du hast ein Möbelstück gefunden!</p><span class="big">${ico('furn', ev.furn.id, 110)}</span>
         <h3>${esc(ev.furn.n)}</h3><div class="rarity r-${ev.furn.r}">${RARITY[ev.furn.r].label}</div>
         <p style="margin-top:8px">${esc(ev.furn.d)}</p><p class="muted small">Aufstellen kannst du es unter Sammlung → Zuhause.</p></div>`;
+    } else if (ev.kind === 'gear') {
+      const it = AR.GEAR[ev.id];
+      if (!ev.extra) confetti();
+      html = `<div class="celebrate"><p>${ev.extra ? 'Beute, die du schon hast' : 'Du hast Beute gemacht!'}</p><span class="big">${ico('gear', it.id, 96)}</span>
+        <h3>${esc(it.name)}</h3><div class="rarity r-${it.r}">${RARITY_LABEL[it.r]}</div><p class="small" style="margin-top:8px">${bonusText(it.bonus)}</p>
+        <p class="muted small">${ev.extra ? `Dafür bekommst du ${ev.extra} Münzen.` : it.pet ? 'Anlegen kannst du es deinem Gefährten in der Arena.' : 'Anlegen kannst du es in der Arena.'}</p></div>`;
+    } else if (ev.kind === 'trophy') {
+      const tr = AR.TROPHIES[ev.mon];
+      confetti();
+      html = `<div class="celebrate"><p>Du hast eine Trophäe bekommen!</p><span class="big">${ico('tro', ev.mon, 96)}</span>
+        <h3>${esc(tr.n)}</h3><div class="rarity r-${tr.r}">${RARITY_LABEL[tr.r]}</div><p style="margin-top:8px">${esc(tr.d)}</p><p class="muted small">Du findest sie in der Sammlung.</p></div>`;
+    } else if (ev.kind === 'arena') {
+      html = `<div class="celebrate"><span class="big">⚔️</span><h3>Du kannst jetzt kämpfen!</h3>
+        <p>Jede erledigte Quest gibt dir eine Kampfmarke. Damit trittst du in der Arena gegen Monster an und kannst Münzen, Ausrüstung und Trophäen gewinnen.</p>
+        <p class="muted small">${charOf() ? '' : 'Such dir dort zuerst eine Klasse aus. '}Verlieren kostet nichts, und die Marken verfallen nicht.</p></div>`;
     } else if (ev.kind === 'plant') {
       confetti();
       const pl = HO.PLANTS[ev.plant.kind];
@@ -2640,9 +2724,16 @@
       html = `<div class="celebrate"><span class="big">${esc(ev.reward.emoji || '🎁')}</span>
         <h3>Gönn dir: ${esc(ev.reward.title)}</h3><p>Hast du dir verdient. Viel Freude damit!</p></div>`;
     }
-    openModal(html + `<div class="actions"><button class="btn" data-m="ok">Weiter</button></div>`, (el) => {
-      el.querySelector('[data-m=ok]').onclick = closeModal;
-    });
+    const t0 = Date.now();
+    openModal(html + (ev.kind === 'arena' ? '<div class="actions"><button class="btn secondary" data-m="ok">Später</button><button class="btn" data-m="arena">Zur Arena</button></div>'
+      : `<div class="actions"><button class="btn" data-m="ok">Weiter</button></div>`), (el) => {
+      // Ein Tippen, das noch der nächsten Quest galt, soll das Fenster nicht gleich schließen
+      const tap = (fn) => () => { if (Date.now() - t0 > 450) fn(); };
+      el.querySelector('[data-m=ok]').onclick = tap(closeModal);
+      const go = el.querySelector('[data-m=arena]');
+      if (go) go.onclick = tap(() => { closeModal(); openArena(); });
+    }, true);
+    if (ev.kind === 'arena') setSettings({ fightHint: 1 });
   }
 
   // Eine Quest-Erinnerung wurde angetippt: direkt abhaken oder auf später lassen
@@ -2776,7 +2867,7 @@
       case 'list-del': remove('lists', id); commit(); break;
       case 'med-open': medDialog(); break;
       case 'meal-pay': payMeal(t.dataset.slot); break;
-      case 'cls': setSettings({ char: { cls: t.dataset.cls, alloc: { sta: 0, agi: 0, int: 0, str: 0 } }, arenaSince: state.settings.arenaSince || now() }); break;
+      case 'cls': setSettings({ char: { cls: t.dataset.cls, alloc: { sta: 0, agi: 0, int: 0, str: 0 } }, arenaSince: state.settings.arenaSince || Math.min(now(), ...alive('completions').filter(c => c.date === today()).map(c => c.ts || now())) }); break;
       case 'cls-reset': setSettings({ char: null }); break;
       case 'stat-up': {
         const c = charOf();
@@ -2853,6 +2944,7 @@
       case 'forgot': forgotDialog(); break;
       case 'push-on': pushOn(); break;
       case 'push-off': pushOff(); break;
+      case 'push-forget': lsSet(PUSH_WANT, ''); pushLost = false; render(); break;
       case 'push-test': pushTest(); break;
       case 'logout': confirmDialog('Auf diesem Gerät abmelden? Deine Einträge sind nach dem nächsten Anmelden wieder da.', 'Abmelden', logout); break;
     }
@@ -3064,6 +3156,7 @@
     });
   }
   async function logout() {
+    lsSet(PUSH_WANT, ''); pushLost = false; pushHealAt = 0;
     if (pushDevice) await pushOff(true); // ein abgemeldetes Gerät bekommt keine Erinnerungen mehr
     const { error } = await sync.client.auth.signOut({ scope: 'local' }); // andere Geräte bleiben angemeldet
     if (error && sync.session) { toast('Abmelden hat nicht geklappt', 'Bist du online? Versuch es gleich noch einmal.'); return; }
@@ -3101,10 +3194,10 @@
         sync.session = session;
         bindOwner(session);
         if (!modalOpen) render();
-        if (session && !was) syncNow();
+        if (session && !was) { syncNow(); pushHeal(); }
       });
       render();
-      if (sync.session) syncNow();
+      if (sync.session) { syncNow(); pushHeal(); }
     } catch (err) {
       console.error(err);
       sync.error = 'Synchronisation konnte nicht geladen werden (offline?). Die App funktioniert trotzdem.';
@@ -3117,6 +3210,7 @@
   function refresh() {
     if (today() !== lastDay) { lastDay = today(); if (!modalOpen) render(); }
     syncNow();
+    pushHeal();
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('focus', refresh);
@@ -3140,10 +3234,10 @@
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     const hadSW = !!navigator.serviceWorker.controller; // beim allerersten Start gibt es noch keinen
     navigator.serviceWorker.register('sw.js').then((reg) => {
-      pushCheck();
+      pushCheck().then(pushHeal);
       // Beim Zurückkehren in die App (iPhone lädt sie dabei nicht neu) nach einer neuen Version fragen
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
-    }).catch(() => {});
+    }).catch(() => { pushDevice = false; });
     // Neue Version ist aktiv → Hinweis mit Knopf, statt die App zweimal schließen zu müssen
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadSW || document.querySelector('.updatebar')) return;

@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v33`.*
+*Stand: Version `questbuch-v34`.*
 
 ## 1. Worum es geht
 
@@ -146,6 +146,9 @@ state = {
 - **Möbel:** 19 Stück, 50–260 Münzen, mehrfach kaufbar. Nach einer Quest findet man mit 40 % der normalen Fund-Chance (`FURN_SHARE`) eins, das noch fehlt.
 - **Questbuch** (Profil): Übersicht nach Quest (mit Anzahl), nach Tag und nach Kampf. Ausgelassene Tage werden nicht gezeigt. „Ausblenden“ setzt nur `hidden: true`, „Buch leeren“ setzt `bookFrom`. XP, Münzen und Trophäen bleiben, beides lässt sich wieder einblenden. Die Datensätze selbst werden dabei nicht gelöscht.
 - **Erinnerungen (Push):** Im Profil pro Gerät einschaltbar (Tabelle `push_subs`, Abmelden meldet das Gerät mit ab). Uhrzeiten in `settings.push` gelten für alle Geräte: Morgengruß (nur wenn der Tagesplan leer ist), offene Dailies (nur wenn welche offen sind), Trinken in frei wählbarem Abstand ab 15 Minuten im Zeitfenster (nicht kurz nach einem Eintrag: Abstand, höchstens eine Stunde; nur wenn Trinken an ist), dazu pro Quest `remind` (nur solange offen, Titel auf Wunsch verborgen). An Ruhetagen kommt nichts. Die Funktion `erinnerungen` rechnet Tag, Woche und Tageswechsel wie die App, eine Uhrzeit ist bis 30 Minuten danach „dran“, jede Erinnerung geht höchstens einmal raus (`push_sent`). „Test senden“ ruft dieselbe Funktion mit `{ test: true }` auf.
+- **Erinnerungen heilen sich:** `questbuch.push` (nur auf dem Gerät) merkt sich, für welches Konto Erinnerungen gewünscht sind. `pushHeal` prüft beim Öffnen (höchstens alle 6 Stunden), ob Gerät und Server die Anmeldung noch kennen, und erneuert sie. Erlaubt das Gerät es nicht ohne Antippen, steht auf „Heute“ eine Karte mit Knopf.
+- **Hinweis auf Kämpfe:** Nach der ersten Quest ohne bisherigen Kampf ein Fenster (`settings.fightHint`), danach höchstens einmal am Tag eine kleine Leiste (`fightBar`). Die Zahl am Arena-Reiter zeigt die Kampfmarken. Beim ersten Wählen der Klasse zählen die Quests von heute schon mit.
+- **Funde bleiben stehen:** Fenster aus `nextEvent` schließen nur über ihren Knopf. Beute und Trophäen aus Kämpfen kommen nach dem Kampf als eigenes Fenster.
 - **Kampfmarken:** Jede erledigte Quest gibt eine, jeder Kampf kostet eine (Zählung ab `arenaSince`). Ohne Marke ist „Kämpfen“ gesperrt. Es gibt keinen Timer.
 
 ### Arena (Logik in `arena.js`)
@@ -198,6 +201,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v34:** Erinnerungen melden sich selbst wieder an, Hinweis auf Kämpfe nach Quests mit Zahl am Arena-Reiter, Funde und Beute bleiben als Fenster stehen, bis man sie wegtippt.
 - **v33:** Fotos zu erledigten Quests mit Galerie im Questbuch (**einmalig `supabase/fotos.sql` ausführen**, vorher bleiben Fotos auf dem Gerät). Trinkerinnerung in Stunden und Minuten ab 15 Minuten (**Supabase-Funktion `erinnerungen` neu bereitstellen**).
 - **v32:** Kampf-Fenster zeigt den eigenen Charakter (Brustbild), wenn er als Avatar gewählt ist und kein Bild hochgeladen wurde (vorher nur das Klassen-Symbol).
 - **v31:** Sammlung: „Zuhause“ steht jetzt rechts hinter Erfolge, Inventar und Trophäen (öffnet weiter als Erstes).
