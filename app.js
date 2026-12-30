@@ -1198,8 +1198,8 @@
       <h2 class="section">Gegner</h2>
       <p class="stage-hint">Wähle eine Stufe. Wer dir dort begegnet, entscheidet der Zufall.</p>
       ${AR.STAGES.map(s => { const ms = s.mons.map(id => AR.MONSTERS[id]); return `<div class="card stage">
-        <div class="row"><div class="grow"><b>${s.name}: ${s.title}</b><div class="muted small">Empfohlen ab Level ${s.id} · ${ms[0].coins} Münzen pro Sieg</div>${s.id >= PET_STAGE ? `<div class="small">🐾 Nur mit Gefährten${petHere() ? '' : ' – deiner kommt an deinem 7. Tag'}</div>` : ''}</div>
-          <button class="btn small" data-action="fight" data-stage="${s.id}" aria-label="${s.name} kämpfen" ${tokens && (s.id < PET_STAGE || petHere()) ? '' : 'disabled'}>Kämpfen</button></div>
+        <div class="row"><div class="grow"><b>${s.name}: ${s.title}</b><div class="muted small">Ab Level ${s.minLevel || s.id} · ${ms[0].coins} Münzen pro Sieg</div>${lvl < (s.minLevel || 0) ? `<div class="small">🔒 Noch ${s.minLevel - lvl} Level bis hierher</div>` : ''}${s.id >= PET_STAGE ? `<div class="small">🐾 Nur mit Gefährten${petHere() ? '' : ' – deiner kommt an deinem 7. Tag'}</div>` : ''}</div>
+          <button class="btn small" data-action="fight" data-stage="${s.id}" aria-label="${s.name} kämpfen" ${tokens && (s.id < PET_STAGE || petHere()) && lvl >= (s.minLevel || 0) ? '' : 'disabled'}>Kämpfen</button></div>
         <div class="stage-mons">${ms.map(m => `<div class="stage-mon"><div class="mon-ico">${window.qbMon ? window.qbMon(m.id, 64) : ''}</div><b>${m.name}</b><span class="muted">${m.desc}</span></div>`).join('')}</div></div>`; }).join('')}
       <p class="hint center">Jede erledigte Quest gibt eine Kampfmarke, jeder Kampf kostet eine. ${tokens ? '' : 'Erledige eine Quest, dann geht es weiter. '}Verlieren kostet nichts.</p>`;
   }
@@ -1208,6 +1208,7 @@
     const c = charOf(), stage = AR && AR.STAGES.find(s => s.id === +stageId);
     if (!c || !stage) return;
     if (fightTokens() <= 0) { toast('Erledige erst eine Quest', 'Jede erledigte Quest gibt eine Kampfmarke.'); return; }
+    if (playerLevel() < (stage.minLevel || 0)) { toast(`Diese Stufe öffnet sich ab Level ${stage.minLevel}`, 'Mit jeder Quest kommst du näher.'); return; }
     if (stage.id >= PET_STAGE && !petHere()) { toast('Hier geht es nur mit Gefährten', 'Dein Kätzchen kommt an deinem 7. Tag.'); return; }
     const monId = pick(stage.mons), mon = AR.MONSTERS[monId];
     const pot = selectedPotion();
@@ -1572,11 +1573,23 @@
     const spent = ['purchases', 'meals', 'gear', 'potions', 'furniture'].reduce((a, k) => a + sum(k, 'cost'), 0);
     return { xp, coins: Math.max(0, earned - spent), comps };
   }
-  // Level 1→2 braucht 75 XP, danach jeweils 25 XP mehr pro Stufe.
+  // Levelkurve: seit v36 braucht jedes Level 75 XP mehr als das davor (Level n → n+1: 75·n XP).
+  // XP von vor CURVE_FROM zählen nach der alten Kurve (75, dann je 25 mehr), damit erreichte
+  // Level erhalten bleiben. Danach geht es vom erreichten Stand mit der neuen Kurve weiter.
+  const CURVE_FROM = new Date(2026, 11, 30).getTime();
+  const oldNeed = (level) => 50 + 25 * level;
+  const newNeed = (level) => 75 * level;
+  function xpBeforeCurve() {
+    const from = state.settings.freshFrom || 0;
+    return alive('completions').reduce((a, c) => a + ((c.ts || 0) >= from && (c.ts || 0) < CURVE_FROM ? c.xp || 0 : 0), 0);
+  }
   function levelInfo(xp) {
-    let level = 1, base = 0, need = 75;
-    while (xp >= base + need) { base += need; level++; need = 50 + 25 * level; }
-    return { level, into: xp - base, need, pct: (xp - base) / need };
+    const pre = Math.min(xp, xpBeforeCurve());
+    let level = 1, into = pre, need = oldNeed(1);
+    while (into >= need) { into -= need; level++; need = oldNeed(level); }
+    into += xp - pre; need = newNeed(level);
+    while (into >= need) { into -= need; level++; need = newNeed(level); }
+    return { level, into, need, pct: into / need };
   }
   function titleFor(level) {
     const i = { f: 1, m: 2, n: 3 }[gender()];

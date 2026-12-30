@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v35`.*
+*Stand: Version `questbuch-v36`.*
 
 ## 1. Worum es geht
 
@@ -136,7 +136,7 @@ state = {
 | Münzen | 1 | 2 | 5 | 10 | 20 |
 | Fund-Chance | 6 % | 10 % | 20 % | 35 % | 60 % |
 
-- **Level:** Level 2 braucht 75 XP, jede weitere Stufe 25 XP mehr. Jeder Aufstieg bringt einen garantierten Gegenstand (mindestens selten). Erfolge geben +10 Münzen.
+- **Level:** Seit v36 braucht Level n → n+1 genau 75·n XP (Level 6 bei 1125 XP, Level 10 bei 3375 XP). XP von vor dem 30.12.2026 (`CURVE_FROM`) zählen nach der alten Kurve (75, dann je 25 mehr), damit erreichte Level bleiben; danach geht es mit der neuen Kurve weiter. Jeder Aufstieg bringt einen garantierten Gegenstand (mindestens selten). Erfolge geben +10 Münzen.
 - **Serie:** Tage mit mindestens einer erledigten Quest oder einem Ruhetag.
 - **Freischalten im Laden** (`SHOP_LEVEL` in `app.js`): Ausrüstung, Möbel, Tapeten und Böden kommen nach und nach bis Level 10 dazu. Zu sehen ist nur die nächste Stufe („ab Level 5“). Tränke gibt es immer. Besitz bleibt immer nutzbar, Funde und Beute sind nicht ans Level gebunden.
 - **Neuanfang** (Profil): setzt nur `freshFrom`. XP und Münzen zählen dann ab diesem Zeitpunkt, alle Datensätze bleiben. Geschenke beim Aufstieg gibt es danach wieder (`levelRewards` mit Zusatz). Lässt sich zurücknehmen.
@@ -165,10 +165,11 @@ state = {
 - **Klassen:** Krieger (Wuchtschlag, Wut), Jäger (Gezielter Schuss, Fokus), Schurke (Hinterhalt mit zwei Schlägen, Energie), Magier (Feuerball, Mana, spart durch Intelligenz Ressourcen). Eigene Anfangswerte, Tempo und Rüstung je Klasse.
 - **Kampf:** Simulation mit festem Startwert (`seed`), alle Würfe als Ereignisse zum Abspielen. W20 gegen Rüstung. Kritisch ab Wurf 20 minus Beweglichkeit/4 (nicht unter 14). Lebenspunkte `25 + Ausdauer×5 + (Level−1)×4`.
 - **Begleiter** (gefundene Tiere: Katze `fox`, Eule, Drache, Einhorn): eigene Werte, greift mit an, wird vom Monster in etwa einem Drittel der Fälle angegriffen. Das Einhorn heilt. Verloren ist ein Kampf erst, wenn der Charakter fällt, und auch das kostet nichts.
-- **Gegner:** 16 eigene Erfindungen. Stufe 1–5 haben je drei Gegner, dazu der Höhlentroll als Boss (ab Level 7). Man wählt die Stufe (`STAGES`), der Gegner wird zufällig gezogen. Siege geben 3 / 4 / 6 / 8 / 10 / 12 Münzen und mit 30–40 % Chance ein Ausrüstungsteil aus der Beute der Stufe (Doppeltes gibt 30 % des Preises in Münzen).
+- **Gegner:** 16 eigene Erfindungen. Stufe 1–5 haben je drei Gegner, dazu der Höhlentroll als Boss (ab Level 10). Man wählt die Stufe (`STAGES`), der Gegner wird zufällig gezogen. Siege geben 3 / 4 / 6 / 8 / 10 / 12 Münzen und mit 30–40 % Chance ein Ausrüstungsteil aus der Beute der Stufe (Doppeltes gibt 30 % des Preises in Münzen).
 - **Trophäen:** Jeder Gegner hat ein eigenes Andenken (`TROPHIES`), 40 % Chance pro Sieg. Gespeichert wird nur `trophy: true` am Kampf, gezählt wird aus den Kämpfen (Sammlung → Trophäen).
 - **Ausrüstung:** 31 Teile in vier Plätzen mit Bonuswerten, 25–230 Münzen. **Tränke:** Heil-, Kraft-, Flink- und Glückstrank, vor dem Kampf wählbar, werden verbraucht.
-- Balance per Simulation eingestellt (Durchschnitt aller Klassen, mit Katze, auf dem empfohlenen Level): mit passender Ausrüstung über 90 % Siege, ganz ohne Ausrüstung etwa 95 % auf Stufe 1 bis etwa 65 % auf Stufe 5. Krieger und Magier haben es ohne Ausrüstung schwerer als Jäger und Schurke. **Echte Spielerfahrung steht aus.**
+- **Seit v36:** Jede Stufe hat ein Mindestlevel (`minLevel`: 1, 2, 4, 6, 8, Boss 10). Ausrüstungsboni zählen halb (aufgerundet, in arena.js beim Anlegen von `GEAR`). Beweglichkeit wirkt schwächer auf Tempo (0,03 je Punkt), Kritisch (agi/5) und Rüstung (agi/4); Jäger und Schurke haben kleinere, Krieger und Magier größere Schadensfaktoren. Glutberg und Troll +25 % Lebenspunkte, +15 % Schaden.
+- Simulation v36 (Katze dabei, mittlere Ausrüstung): Glutberg auf Level 8 85–97 % Siege; Boss auf Level 10 etwa 50 % (Krieger, Magier) bis 80 % (Jäger, Schurke), mit bester Ausrüstung 70–95 %. Ohne Katze ist der Boss kaum zu schaffen. **Echte Spielerfahrung steht aus.**
 
 ## 6. Aussehen
 
@@ -209,6 +210,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v36:** Langsameres Leveln (Level n → n+1: 75·n XP), bisher erreichte Level bleiben. Arena: Mindestlevel je Stufe (Boss ab Level 10), Ausrüstung zählt halb, Klassen angeglichen (Jäger und Schurke waren viel stärker), Glutberg und Boss stärker.
 - **v35:** Schrittweise Einführung nach aktiven Tagen mit Erklärkarten. Gefährte (Kätzchen) erst ab Tag 7, wächst bis Tag 21, Arena-Stufe 5 und Boss nur mit Gefährten. Belohnung für volle Daily-Tage: Edelsteingürtel und/oder Blumenvase (wählbar), Wochenbonus 25 Münzen. Ausgleichsmarken zum Nachtragen verpasster Dailies.
 - **v34:** Erinnerungen melden sich selbst wieder an, Hinweis auf Kämpfe nach Quests mit Zahl am Arena-Reiter, Funde und Beute bleiben als Fenster stehen, bis man sie wegtippt.
 - **v33:** Fotos zu erledigten Quests mit Galerie im Questbuch (**einmalig `supabase/fotos.sql` ausführen**, vorher bleiben Fotos auf dem Gerät). Trinkerinnerung in Stunden und Minuten ab 15 Minuten (**Supabase-Funktion `erinnerungen` neu bereitstellen**).

@@ -12,32 +12,33 @@
   ];
 
   // speed: kleiner = schneller. dmg = dmgBase + Summe(Stat * Faktor) + Level * 0,5
+  // v36 ausgeglichen: Beweglichkeit wirkt auf Tempo, Kritisch und Rüstung, daher bei Jäger und Schurke kleinere Schadensfaktoren
   var CLASSES = {
     krieger: {
       name: 'Krieger', desc: 'Hält viel aus und schlägt mit voller Wucht zu.',
       base: { sta: 8, agi: 4, int: 2, str: 9 }, primary: 'str', speed: 1.15, acBonus: 3,
-      dmgBase: 2, dmgCoef: { str: 1.0 }, costDiv: 6,
+      dmgBase: 2, dmgCoef: { str: 1.15 }, costDiv: 6,
       res: { name: 'Wut', max: 30, gain: 5, hitGain: 5 },
       ability: { name: 'Wuchtschlag', cost: 15, mult: 2.0, hits: 1, critBonus: 0 }
     },
     jaeger: {
       name: 'Jäger', desc: 'Flink und treffsicher, mit vielen kritischen Treffern.',
-      base: { sta: 6, agi: 8, int: 3, str: 5 }, primary: 'agi', speed: 0.95, acBonus: 1,
-      dmgBase: 2, dmgCoef: { agi: 1.0, str: 0.3 }, costDiv: 6,
+      base: { sta: 6, agi: 8, int: 3, str: 5 }, primary: 'agi', speed: 0.95, acBonus: 0,
+      dmgBase: 2, dmgCoef: { agi: 0.6, str: 0.25 }, costDiv: 6,
       res: { name: 'Fokus', max: 30, gain: 7, hitGain: 0 },
-      ability: { name: 'Gezielter Schuss', cost: 14, mult: 1.5, hits: 1, critBonus: 4 }
+      ability: { name: 'Gezielter Schuss', cost: 14, mult: 1.5, hits: 1, critBonus: 2 }
     },
     schurke: {
       name: 'Schurke', desc: 'Blitzschnell, greift zweimal an und trifft oft kritisch.',
       base: { sta: 5, agi: 10, int: 4, str: 4 }, primary: 'agi', speed: 0.85, acBonus: 0,
-      dmgBase: 2, dmgCoef: { agi: 0.8, str: 0.2 }, costDiv: 6,
+      dmgBase: 2, dmgCoef: { agi: 0.45, str: 0.2 }, costDiv: 6,
       res: { name: 'Energie', max: 30, gain: 8, hitGain: 0 },
       ability: { name: 'Hinterhalt', cost: 16, mult: 0.9, hits: 2, critBonus: 2 }
     },
     magier: {
       name: 'Magier', desc: 'Zaubert mächtig und kommt mit wenig Mana aus.',
       base: { sta: 4, agi: 5, int: 10, str: 2 }, primary: 'int', speed: 1.2, acBonus: 0,
-      dmgBase: 1, dmgCoef: { int: 1.25 }, costDiv: 3,
+      dmgBase: 1, dmgCoef: { int: 1.4 }, costDiv: 3,
       res: { name: 'Mana', max: 30, gain: 6, hitGain: 0 },
       ability: { name: 'Feuerball', cost: 14, mult: 2.2, hits: 1, critBonus: 0 }
     }
@@ -61,19 +62,21 @@
   m('dorn', 'Dornenmaul', 4, 355, 11, 5, [18, 26], 1.9, 2, 8, 'Eine Blume mit großem Appetit.');
   m('geist', 'Seufzergeist', 4, 270, 15, 6, [14, 20], 1.5, 0, 8, 'Will eigentlich nur, dass jemand zuhört.');
   m('mimik', 'Truhenmimik', 4, 315, 13, 5, [20, 29], 2.2, 0, 8, 'Sieht aus wie Beute, beißt aber.');
-  m('golem', 'Felsgolem', 5, 435, 14, 5, [24, 33], 2.5, 0, 10, 'Bewegt sich selten. Wenn doch, dann gründlich.');
-  m('echse', 'Glutechse', 5, 400, 13, 6, [15, 22], 1.3, 0, 10, 'Heißblütig und ziemlich flink.');
-  m('ritter', 'Schattenritter', 5, 365, 15, 6, [19, 27], 1.8, 0, 10, 'Höflich, aber hartnäckig.');
-  m('troll', 'Höhlentroll', 7, 705, 12, 6, [25, 37], 2.2, 3, 12, 'Langsam, aber er haut kräftig und erholt sich.');
+  // Glutberg und Boss seit v36 stärker (+25 % Lebenspunkte, +15 % Schaden)
+  m('golem', 'Felsgolem', 5, 545, 14, 5, [28, 38], 2.5, 0, 10, 'Bewegt sich selten. Wenn doch, dann gründlich.');
+  m('echse', 'Glutechse', 5, 500, 13, 6, [17, 25], 1.3, 0, 10, 'Heißblütig und ziemlich flink.');
+  m('ritter', 'Schattenritter', 5, 455, 15, 6, [22, 31], 1.8, 0, 10, 'Höflich, aber hartnäckig.');
+  m('troll', 'Höhlentroll', 7, 880, 12, 6, [29, 43], 2.2, 3, 12, 'Langsam, aber er haut kräftig und erholt sich.');
 
   // Stufen in der Arena, je mit Beute nach Siegen
   var STAGES = [
-    { id: 1, name: 'Stufe 1', title: 'Moosige Wiese', chance: 0.3, pool: ['club', 'dagger', 'cap', 'hood', 'headband', 'tunic', 'ring', 'robe', 'twig', 'feathercharm'] },
-    { id: 2, name: 'Stufe 2', title: 'Alter Keller', chance: 0.3, pool: ['bow', 'spear', 'twig', 'hood', 'headband', 'vest', 'tunic', 'robe', 'ring', 'feathercharm', 'helm'] },
-    { id: 3, name: 'Stufe 3', title: 'Nebelpfad', chance: 0.35, pool: ['bow', 'spear', 'sword', 'helm', 'wizhat', 'laurel', 'vest', 'cloak', 'horseshoe', 'bracer'] },
-    { id: 4, name: 'Stufe 4', title: 'Vergessenes Gewölbe', chance: 0.35, pool: ['sword', 'crossbow', 'starwand', 'laurel', 'wizhat', 'chain', 'scale', 'cloak', 'amulet', 'bracer'] },
-    { id: 5, name: 'Stufe 5', title: 'Glutberg', chance: 0.4, pool: ['crossbow', 'starwand', 'grimoire', 'axe', 'crown', 'chain', 'scale', 'plate', 'amulet', 'moonring'] },
-    { id: 7, name: 'Boss', title: 'Trollhöhle', chance: 0.4, pool: ['grimoire', 'axe', 'crown', 'plate', 'moonring', 'tooth', 'starwand', 'crossbow', 'scale', 'amulet'] }
+    // minLevel: ab diesem Level lässt sich die Stufe betreten (v36)
+    { id: 1, minLevel: 1, name: 'Stufe 1', title: 'Moosige Wiese', chance: 0.3, pool: ['club', 'dagger', 'cap', 'hood', 'headband', 'tunic', 'ring', 'robe', 'twig', 'feathercharm'] },
+    { id: 2, minLevel: 2, name: 'Stufe 2', title: 'Alter Keller', chance: 0.3, pool: ['bow', 'spear', 'twig', 'hood', 'headband', 'vest', 'tunic', 'robe', 'ring', 'feathercharm', 'helm'] },
+    { id: 3, minLevel: 4, name: 'Stufe 3', title: 'Nebelpfad', chance: 0.35, pool: ['bow', 'spear', 'sword', 'helm', 'wizhat', 'laurel', 'vest', 'cloak', 'horseshoe', 'bracer'] },
+    { id: 4, minLevel: 6, name: 'Stufe 4', title: 'Vergessenes Gewölbe', chance: 0.35, pool: ['sword', 'crossbow', 'starwand', 'laurel', 'wizhat', 'chain', 'scale', 'cloak', 'amulet', 'bracer'] },
+    { id: 5, minLevel: 8, name: 'Stufe 5', title: 'Glutberg', chance: 0.4, pool: ['crossbow', 'starwand', 'grimoire', 'axe', 'crown', 'chain', 'scale', 'plate', 'amulet', 'moonring'] },
+    { id: 7, minLevel: 10, name: 'Boss', title: 'Trollhöhle', chance: 0.4, pool: ['grimoire', 'axe', 'crown', 'plate', 'moonring', 'tooth', 'starwand', 'crossbow', 'scale', 'amulet'] }
   ];
   STAGES.forEach(function (s) { s.mons = Object.keys(MONSTERS).filter(function (k) { return MONSTERS[k].level === s.id; }); });
 
@@ -139,7 +142,11 @@
     g('bracer', 'Bronzearmreif', 'trinket', 'rare', { str: 3, sta: 2 }, 100, 'Für einen starken Arm.'),
     g('moonring', 'Mondring', 'trinket', 'epic', { int: 5, sta: 3 }, 220, 'Leuchtet, wenn es dunkel wird.'),
     g('tooth', 'Drachenzahn', 'trinket', 'epic', { str: 4, agi: 4 }, 220, 'Etwas für ganz Mutige.')
-  ].forEach(function (x) { GEAR[x.id] = x; });
+  ].forEach(function (x) {
+    // v36: Ausrüstung zählt nur noch halb so viel (aufgerundet), damit Level und Punkte mehr ausmachen
+    Object.keys(x.bonus).forEach(function (k) { x.bonus[k] = Math.ceil(x.bonus[k] / 2); });
+    GEAR[x.id] = x;
+  });
 
   // Tränke: Buffs für den nächsten Kampf (werden vorher ausgewählt und dabei verbraucht)
   var POTIONS = {
@@ -166,9 +173,9 @@
       cls: cls, level: level, stats: s,
       maxHp: Math.round((25 + s.sta * 5 + (level - 1) * 4) * (1 + (mealPct || 0) + (buff.hp || 0))),
       atkBonus: Math.floor(prim / 3),
-      critMin: Math.max(14, 20 - Math.floor(s.agi / 4) - (buff.crit || 0)),
-      interval: 2.0 * c.speed / (1 + s.agi * 0.05) * (1 - (buff.spd || 0)),
-      ac: 10 + Math.floor(s.agi / 3) + c.acBonus,
+      critMin: Math.max(15, 20 - Math.floor(s.agi / 5) - (buff.crit || 0)),
+      interval: 2.0 * c.speed / (1 + s.agi * 0.03) * (1 - (buff.spd || 0)),
+      ac: 10 + Math.floor(s.agi / 4) + c.acBonus,
       dmg: dmg,
       res: c.res,
       ability: { name: c.ability.name, cost: cost, mult: c.ability.mult, hits: c.ability.hits, critBonus: c.ability.critBonus }
