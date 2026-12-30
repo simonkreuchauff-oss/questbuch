@@ -856,7 +856,7 @@
   const fightTokens = () => {
     const since = state.settings.arenaSince || 0;
     const earned = alive('completions').filter(c => !c.token && (c.ts || 0) >= since).length;
-    const used = alive('battles').filter(b => (b.ts || 0) >= since).length;
+    const used = alive('battles').filter(b => !b.chest && (b.ts || 0) >= since).length; // Truhen öffnen kostet nichts
     return Math.max(0, earned - used);
   };
   // Ausrüstung und Tränke
@@ -1195,45 +1195,186 @@
           <button class="linkbtn small" data-action="pet-stat-reset">Punkte zurücksetzen</button>
         </div>
       </div></div>
-      <h2 class="section">Gegner</h2>
-      <p class="stage-hint">Wähle eine Stufe. Wer dir dort begegnet, entscheidet der Zufall.</p>
-      ${AR.STAGES.map(s => { const ms = s.mons.map(id => AR.MONSTERS[id]); return `<div class="card stage">
-        <div class="row"><div class="grow"><b>${s.name}: ${s.title}</b><div class="muted small">Ab Level ${s.minLevel || s.id} · ${ms[0].coins} Münzen pro Sieg</div>${lvl < (s.minLevel || 0) ? `<div class="small">🔒 Noch ${s.minLevel - lvl} Level bis hierher</div>` : ''}${s.id >= PET_STAGE ? `<div class="small">🐾 Nur mit Gefährten${petHere() ? '' : ' – deiner kommt an deinem 7. Tag'}</div>` : ''}</div>
-          <button class="btn small" data-action="fight" data-stage="${s.id}" aria-label="${s.name} kämpfen" ${tokens && (s.id < PET_STAGE || petHere()) && lvl >= (s.minLevel || 0) ? '' : 'disabled'}>Kämpfen</button></div>
-        <div class="stage-mons">${ms.map(m => `<div class="stage-mon"><div class="mon-ico">${window.qbMon ? window.qbMon(m.id, 64) : ''}</div><b>${m.name}</b><span class="muted">${m.desc}</span></div>`).join('')}</div></div>`; }).join('')}
+      ${dungeonSection(tokens)}
       <p class="hint center">Jede erledigte Quest gibt eine Kampfmarke, jeder Kampf kostet eine. ${tokens ? '' : 'Erledige eine Quest, dann geht es weiter. '}Verlieren kostet nichts.</p>`;
   }
 
-  function startFight(stageId) {
-    const c = charOf(), stage = AR && AR.STAGES.find(s => s.id === +stageId);
-    if (!c || !stage) return;
+  // -------------------------------------------------------------------
+  //  Dungeon (seit v37): Etagen mit Räumen statt Arena-Stufen (dungeon.js).
+  //  Fortschritt kommt aus den Kampf-Datensätzen: dg = 'Etage-Raum-Platz',
+  //  Platz '0'…'2' Gegner, 'g' Raumwächter, 'b' Etagenboss, 'c' Truhe/Mimik.
+  //  Geöffnete Truhen sind Datensätze in 'battles' mit chest: true (kosten keine Marke).
+  // -------------------------------------------------------------------
+  const DG = window.QB_DUNGEON || null;
+  let dgSel = null; // gewählter Raum {f, r}; null = der aktuelle
+  const dgKey = (f, r, s) => `${f}-${r}-${s}`;
+  function dgWon() {
+    const s = new Set();
+    alive('battles').forEach(b => { if (b.dg && (b.win || b.chest)) s.add(b.dg); });
+    return s;
+  }
+  const dgRoomDone = (won, f, r) => DG.room(f, r).slots.every(s => won.has(dgKey(f, r, s)));
+  // Erster Raum, der noch nicht geschafft ist (alle beginnen vorn auf der Wiese)
+  function dgPos(won) {
+    for (let f = 0; f < DG.FLOORS.length; f++) for (let r = 0; r <= DG.ROOMS; r++) if (!dgRoomDone(won, f, r)) return { f, r };
+    return { f: DG.FLOORS.length - 1, r: DG.ROOMS, all: true };
+  }
+  // Der angezeigte Raum: der gewählte, wenn er schon erreicht ist, sonst der aktuelle
+  function dgCur(won, pos) {
+    const s = dgSel;
+    return s && (s.f < pos.f || (s.f === pos.f && s.r <= pos.r)) ? s : { f: pos.f, r: pos.r };
+  }
+  function dgChest(won, f, r) {
+    const rm = DG.room(f, r);
+    if (rm.boss) return won.has(dgKey(f, r, 'b')) ? 'open' : 'closed';
+    if (!rm.chest) return '';
+    return won.has(dgKey(f, r, 'c')) ? 'open' : 'closed';
+  }
+  // Warum eine Etage noch zu ist ('' = offen)
+  function dgLock(f) {
+    const F = DG.FLOORS[f], lvl = playerLevel();
+    if (lvl < (F.minLevel || 0)) return `🔒 Diese Etage öffnet sich ab Level ${F.minLevel}. Noch ${F.minLevel - lvl} Level, jede Quest bringt dich näher.`;
+    if (F.stage >= PET_STAGE && !petHere()) return '🐾 Hier geht es nur mit Gefährten. Dein Kätzchen kommt an deinem 7. Tag.';
+    return '';
+  }
+  // Ausrüstung als Beute; preferNew: lieber etwas, das noch fehlt (große Truhe)
+  function dropGear(pool, preferNew) {
+    let ids = pool;
+    if (preferNew) { const fresh = pool.filter(g => !gearOwned(g)); if (fresh.length) ids = fresh; }
+    const gid = pick(ids), it = AR.GEAR[gid];
+    if (gearOwned(gid)) return { id: gid, name: it.name, dup: true, extra: Math.round(it.price * 0.3) };
+    put('gear', { id: gid, itemId: gid, ts: now(), cost: 0, source: 'drop' });
+    return { id: gid, name: it.name, dup: false };
+  }
+
+  function startFight(slot) {
+    const c = charOf();
+    if (!c || !DG) return;
+    const won = dgWon(), pos = dgPos(won), cur = dgCur(won, pos), { f, r } = cur, rm = DG.room(f, r);
+    if (rm.slots.indexOf(slot) < 0 && !(slot === 'c' && rm.mimic)) return;
+    const replay = dgRoomDone(won, f, r);
     if (fightTokens() <= 0) { toast('Erledige erst eine Quest', 'Jede erledigte Quest gibt eine Kampfmarke.'); return; }
-    if (playerLevel() < (stage.minLevel || 0)) { toast(`Diese Stufe öffnet sich ab Level ${stage.minLevel}`, 'Mit jeder Quest kommst du näher.'); return; }
-    if (stage.id >= PET_STAGE && !petHere()) { toast('Hier geht es nur mit Gefährten', 'Dein Kätzchen kommt an deinem 7. Tag.'); return; }
-    const monId = pick(stage.mons), mon = AR.MONSTERS[monId];
+    if (!replay) {
+      const lock = dgLock(f);
+      if (lock) { toast('Hier geht es noch nicht weiter', lock.replace(/^\S+ /, '')); return; }
+      if (won.has(dgKey(f, r, slot))) return;
+      if (slot === 'g' && rm.slots.some(s => s !== 'g' && !won.has(dgKey(f, r, s)))) { toast('Der Raumwächter wartet noch', 'Besiege erst die anderen Gegner im Raum.'); return; }
+    }
+    dgSel = cur;
+    const mon = DG.mon(f, r, slot), F = DG.FLOORS[f];
     const pot = selectedPotion();
     const ps = playerStats(pot ? AR.POTIONS[pot].buff : null), pst = petHere() ? petStats() : null;
     const seed = Math.floor(Math.random() * 2147483647);
-    const r = AR.simulate(ps, mon, seed, pst);
-    let coins = r.win ? mon.coins : 0, loot = null, trophy = false;
+    const res = AR.simulate(ps, mon, seed, pst);
+    let coins = res.win ? mon.coins : 0, loot = null, trophy = false;
     if (pot) {
       const rec = alive('potions').filter(p => p.potionId === pot && !p.usedTs).sort((a, b) => a.ts - b.ts)[0];
       if (rec) put('potions', { ...rec, usedTs: now() });
     }
-    if (r.win) {
+    if (res.win) {
       trophy = Math.random() < AR.TROPHY_CHANCE;
-      if (Math.random() < stage.chance) {
-        const gid = pick(stage.pool), it = AR.GEAR[gid];
-        if (gearOwned(gid)) { const extra = Math.round(it.price * 0.3); coins += extra; loot = { id: gid, name: it.name, dup: true, extra }; }
-        else { put('gear', { id: gid, itemId: gid, ts: now(), cost: 0, source: 'drop' }); loot = { id: gid, name: it.name, dup: false }; }
+      // Beute nur beim ersten Mal: große Truhe nach dem Etagenboss, Mimik bewacht ihre Beute selbst
+      if ((slot === 'b' && !won.has(dgKey(f, r, 'b'))) || (slot === 'c' && !won.has(dgKey(f, r, 'c')))) {
+        loot = dropGear(F.st.pool, slot === 'b');
+        if (loot.dup) coins += loot.extra;
       }
     }
-    put('battles', { id: uid(), ts: now(), mon: monId, win: r.win, coins, seed, ...(pot ? { potion: pot } : {}), ...(loot ? { loot: loot.name } : {}), ...(trophy ? { trophy: true } : {}) });
+    put('battles', { id: uid(), ts: now(), mon: mon.id, win: res.win, coins, seed, dg: dgKey(f, r, slot), ...(pot ? { potion: pot } : {}), ...(loot ? { loot: loot.name } : {}), ...(trophy ? { trophy: true } : {}) });
     commit();
-    fightModal(ps, mon, r, coins, pst, loot, pot, trophy);
-    // Funde kommen nach dem Kampf-Fenster einzeln zum Anschauen
+    fightModal(ps, mon, res, coins, pst, loot, pot, trophy);
     if (loot) eventQueue.push({ kind: 'gear', id: loot.id, extra: loot.extra });
     if (trophy) eventQueue.push({ kind: 'trophy', mon: mon.id });
+  }
+
+  // Truhe öffnen: kostet nichts, außer sie entpuppt sich als Truhenmimik
+  function openChest() {
+    if (!DG) return;
+    const won = dgWon(), pos = dgPos(won), { f, r } = dgCur(won, pos), rm = DG.room(f, r), st = dgChest(won, f, r);
+    if (!st) return;
+    if (rm.boss) { toast(st === 'open' ? 'Die große Truhe ist leer' : 'Die große Truhe ist verschlossen', st === 'open' ? 'Ihre Beute hast du schon bekommen.' : 'Sie öffnet sich, wenn der Etagenboss besiegt ist.'); return; }
+    if (st === 'open') { toast('Die Truhe ist leer', 'Ihre Beute hast du schon bekommen.'); return; }
+    if (!dgRoomDone(won, f, r)) { toast('Die Truhe ist noch bewacht', 'Besiege erst alle Gegner im Raum.'); return; }
+    if (rm.mimic) {
+      if (fightTokens() <= 0) { toast('Die Truhe hat Zähne!', 'Komm mit einer Kampfmarke wieder, dann zeigst du ihr, wer hier die Beute holt.'); return; }
+      toast('Die Truhe hat Zähne!', 'Eine Truhenmimik. Besiege sie, dann gehört die Beute dir.');
+      startFight('c');
+      return;
+    }
+    const F = DG.FLOORS[f], base = AR.MONSTERS[F.mons[0]].coins;
+    let coins = base * 2, loot = null;
+    if (Math.random() < DG.CHEST_CHANCE) { loot = dropGear(F.st.pool, false); if (loot.dup) coins += loot.extra; }
+    else coins = base * 4;
+    put('battles', { id: uid(), ts: now(), chest: true, dg: dgKey(f, r, 'c'), coins, ...(loot ? { loot: loot.name } : {}) });
+    commit();
+    toast('Truhe geöffnet', `+${coins} Münzen${loot && !loot.dup ? ' und ein Fund' : ''}.`);
+    if (loot) eventQueue.push({ kind: 'gear', id: loot.id, extra: loot.extra });
+    render();
+    nextEvent();
+  }
+
+  // Abschnitt in der Arena: Karte der Etage und der gewählte Raum
+  function dungeonSection(tokens) {
+    if (!DG) return '<div class="card empty">Das Dungeon konnte nicht geladen werden.</div>';
+    const won = dgWon(), pos = dgPos(won), cur = dgCur(won, pos), { f, r } = cur, F = DG.FLOORS[f], rm = DG.room(f, r);
+    const rooms = [];
+    for (let i = 0; i <= DG.ROOMS; i++) {
+      const done = dgRoomDone(won, f, i), dead = {};
+      DG.room(f, i).slots.forEach(s => { if (done || won.has(dgKey(f, i, s))) dead[s] = true; });
+      rooms.push({ st: done ? 'done' : f === pos.f && i === pos.r ? 'now' : 'fog', dead, chest: dgChest(won, f, i) });
+    }
+    const doneCount = rooms.filter(x => x.st === 'done').length;
+    const head = HO && HO.meHead ? HO.meHead() : null;
+    const roomDone = rooms[r].st === 'done', lock = roomDone ? '' : dgLock(f);
+    const pet = petHere() ? currentPet() : '';
+    const info = {
+      dead: rooms[r].dead, chest: rooms[r].chest,
+      me: HO && HO.meArt ? HO.meArt(false) : null,
+      pet: pet && window.qbRaw ? (() => { const g = window.qbRaw('pet', pet), d = HO.petDress ? HO.petDress(pet) : { back: '', front: '' }; return g ? { vb: g.vb, s: d.back + g.s + d.front } : null; })() : null,
+      petSize: pet ? petGrow(pet).f : 1
+    };
+    const title = rm.boss ? `Etagenboss: ${DG.mon(f, r, 'b').name}` : `Raum ${r + 1}`;
+    // Liste unter dem Raum: wer steht hier, was geht als Nächstes
+    const enemiesLeft = rm.slots.filter(s => s !== 'g' && !won.has(dgKey(f, r, s))).length;
+    const row = (slot) => {
+      const m = DG.mon(f, r, slot), beaten = won.has(dgKey(f, r, slot));
+      let btn;
+      if (roomDone) btn = `<button class="btn small secondary" data-action="dg-fight" data-slot="${slot}" ${tokens ? '' : 'disabled'}>Nochmal</button>`;
+      else if (beaten) btn = '<span class="dg-ok">✓ besiegt</span>';
+      else if (slot === 'g' && enemiesLeft) btn = '<span class="muted small">kommt zuletzt</span>';
+      else btn = `<button class="btn small" data-action="dg-fight" data-slot="${slot}" ${tokens && !lock ? '' : 'disabled'}>Kämpfen</button>`;
+      return `<div class="row dg-row${beaten && !roomDone ? ' beaten' : ''}"><span class="mon-ico">${window.qbMon(m.id, 44, true)}</span>
+        <div class="grow"><b>${m.crown || m.big ? '👑 ' : ''}${esc(m.name)}</b><div class="muted small">${m.role ? m.role + ' · ' : ''}${m.hp} Lebenspunkte · ${m.coins} Münzen</div></div>${btn}</div>`;
+    };
+    const chestRow = () => {
+      const st = rooms[r].chest;
+      if (!st) return '';
+      const label = rm.boss ? 'Große Truhe' : 'Truhe';
+      const txt = st === 'open' ? 'Geöffnet' : rm.boss ? 'Sichere Beute nach dem Sieg über den Boss' : roomDone ? 'Bereit zum Öffnen … oder hat sie Zähne?' : 'Wird frei, wenn der Raum geschafft ist';
+      const btn = st === 'closed' && !rm.boss && roomDone ? '<button class="btn small" data-action="dg-chest">Öffnen</button>' : '';
+      return `<div class="row dg-row"><span class="mon-ico">${DG.chestSvg(st === 'open', 38)}</span><div class="grow"><b>${label}</b><div class="muted small">${txt}</div></div>${btn}</div>`;
+    };
+    const isNow = f === pos.f && r === pos.r;
+    const next = roomDone && !isNow && !pos.all ? `<button class="btn small" data-action="dg-now">Weiter: ${pos.r >= DG.ROOMS ? 'Etagenboss' : 'Raum ' + (pos.r + 1)}${pos.f !== f ? ` (${DG.FLOORS[pos.f].name})` : ''}</button>` : '';
+    const sub = pos.all ? '🏆 Du hast das ganze Dungeon geschafft. Alle Räume kannst du weiter erneut spielen.'
+      : roomDone ? 'Geschafft. Erneut kämpfen gibt Münzen und Trophäen.'
+        : rm.boss ? 'Der Boss dieser Etage. Danach geht es eine Etage tiefer.'
+          : enemiesLeft ? `Noch ${enemiesLeft} Gegner, dann der Raumwächter.` : 'Jetzt fehlt nur noch der Raumwächter.';
+    return `<h2 class="section">Dungeon <small>Etage ${f + 1} von ${DG.FLOORS.length}</small></h2>
+      <div class="card dg-mapcard">
+        <div class="row dg-floor"><button class="btn small secondary" data-action="dg-floor" data-floor="${f - 1}" aria-label="Etage höher" ${f > 0 ? '' : 'disabled'}>‹</button>
+          <div class="grow center"><b>${F.name}</b><div class="muted small">${doneCount}/${DG.ROOMS + 1} Räume · ab Level ${F.minLevel}${F.stage >= PET_STAGE ? ' · nur mit Gefährten' : ''}</div></div>
+          <button class="btn small secondary" data-action="dg-floor" data-floor="${f + 1}" aria-label="Etage tiefer" ${f < pos.f ? '' : 'disabled'}>›</button></div>
+        ${DG.mapSvg(f, rooms, r, head)}
+        <div class="row" style="gap:8px;flex-wrap:wrap">${isNow ? '' : '<button class="btn small secondary" data-action="dg-now">Zum aktuellen Raum</button>'}<span class="muted small">Geschaffte Räume antippen zum erneut Spielen.</span></div>
+      </div>
+      <h2 class="section">${esc(title)}</h2>
+      <div class="card dg-roomcard">
+        <div class="dg-room">${DG.roomSvg(f, r, info)}</div>
+        <p class="small">${sub}</p>
+        ${lock ? `<p class="small">${lock}</p>` : ''}
+        ${rm.slots.map(row).join('')}${chestRow()}
+        ${next ? `<div class="row" style="margin-top:10px">${next}</div>` : ''}
+      </div>`;
   }
 
   function fightLine(e, mon, pname) {
@@ -1262,7 +1403,7 @@
             <div class="hpbar c"><div id="f-chp" style="width:100%"></div></div><small id="f-chpt">${pst.maxHp} / ${pst.maxHp}</small></div>` : ''}
         </div>
         <div class="vs">gegen</div>
-        <div class="fcol"><div class="mon-ico big">${window.qbMon ? window.qbMon(mon.id, 84) : ''}</div><b>${mon.name}</b>
+        <div class="fcol"><div class="mon-ico big">${window.qbMon ? window.qbMon(mon.id, 84) : ''}</div><b>${mon.crown || mon.big ? '👑 ' : ''}${mon.name}</b>${mon.role && mon.role !== mon.name ? `<small class="muted">${mon.role}</small>` : ''}
           <div class="hpbar m"><div id="f-mhp" style="width:100%"></div></div><small id="f-mhpt">${mon.hp} / ${mon.hp}</small></div>
       </div>
       <div class="d20wrap"><svg id="f-d20" width="84" height="84" viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 91,27 91,73 50,96 9,73 9,27" fill="#e0a93b" stroke="#120a05" stroke-width="4" stroke-linejoin="round"/><path d="M50 4L9 73H91Z M9 27H91 M9 73L50 96L91 73" fill="#ffd36a" stroke="#120a05" stroke-width="2.5" stroke-linejoin="round"/><text id="f-d20t" x="50" y="62" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-weight="800" font-size="30" fill="#3b2616">20</text></svg></div>
@@ -3071,7 +3212,11 @@
       case 'bio': bioDialog(id || ''); break;
       case 'pet': setSettings({ pet: t.dataset.pet }); break;
       case 'img-del': setSettings({ charImg: '' }); break;
-      case 'fight': startFight(t.dataset.stage); break;
+      case 'dg-fight': startFight(t.dataset.slot); break;
+      case 'dg-chest': openChest(); break;
+      case 'dg-room': { const won = dgWon(), pos = dgPos(won); dgSel = { f: dgCur(won, pos).f, r: +t.dataset.room }; render(); document.querySelector('.dg-roomcard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); break; }
+      case 'dg-floor': { const won = dgWon(), pos = dgPos(won), f = +t.dataset.floor; if (f >= 0 && f <= pos.f) { dgSel = { f, r: f < pos.f ? DG.ROOMS : pos.r }; render(); } break; }
+      case 'dg-now': dgSel = null; render(); break;
       case 'buy-gear': buyGear(id); break;
       case 'buy-potion': buyPotion(id); break;
       case 'intro-ok': introSeen(id); break;

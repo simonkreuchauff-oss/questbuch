@@ -66,9 +66,10 @@
   };
 
   // Gemalte Bilder für Gegner: Datei nach images/monsters/<id>.webp legen, hier eintragen (und in sw.js). Sonst gilt die Zeichnung.
-  var MON_IMG = { goblin: 1, wolf: 1, troll: 1 };
-  window.qbMon = function (id, size) {
-    if (MON_IMG[id]) {
+  var MON_IMG = {}; // seit v37 sind alle Gegner gezeichnet (monsters.js); die gemalten Bilder bleiben nur als Reserve im Ordner
+  // drawn: immer die Zeichnung (Ganzkörper), z. B. für Gegner, die im Dungeon-Raum stehen
+  window.qbMon = function (id, size, drawn) {
+    if (MON_IMG[id] && !drawn) {
       return '<img class="qbi monimg" src="images/monsters/' + id + '.webp" width="' + (size || 56) + '" height="' + (size || 56) + '" alt="" decoding="async">';
     }
     var s = QB.mon[id];

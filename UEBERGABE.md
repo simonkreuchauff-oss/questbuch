@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v36`.*
+*Stand: Version `questbuch-v37`.*
 
 ## 1. Worum es geht
 
@@ -37,7 +37,9 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 | `app.js` | gesamte App-Logik und Oberfläche (~95 KB), eine sofort ausgeführte Funktion |
 | `arena.js` | reine Kampf- und Charakterlogik ohne Oberfläche (`window.QB_ARENA`) |
 | `house.js` | Pflanzen, Möbel und das isometrische Zimmer: Logik und Zeichnen (`window.QB_HOUSE`) |
+| `dungeon.js` | Dungeon: Etagen, Räume, Gegnerwerte, Truhen, Karte und Raumansicht (`window.QB_DUNGEON`), ohne Zugriff auf den Spielstand |
 | `icons.js` | alle gezeichneten SVG-Icons (`window.qbIcon`, `qbAvatar`, `qbMon`) und die Monsterbilder-Anbindung |
+| `monsters.js` | Ganzkörper-Zeichnungen für Goblin, Wolf, Troll, Pilz, Skelett, Golem, Echse und Ritter (über `qbAddRaw('mon', …)`) |
 | `garden.js` | Garten: Hintergrund und Gartensachen (als `furn` mit `garden: 1`), trägt sich über `qbAddRaw` in die Zeichnungen ein |
 | `petgear.js` | Ausrüstung für den Gefährten (Halsband, Umhang, Kopf): Werte in `QB_ARENA.GEAR` (`pet: 1`), Zeichnungen und `qbPetDress` |
 | `charmaker.js` | Charakter-Erstellung: Ganzkörper-Figur aus Teilen (`QB_CHAR.PARTS`, `draw`, `head`, `svg` mit Ausschnitt full/bust/head/room), Farben, Jahreszeiten |
@@ -50,7 +52,7 @@ Genutzt wird die App auf iPhone, iPad und Windows-PCs. Alles ist synchronisiert 
 | `PUSH-EINRICHTUNG.md` | Schritt-für-Schritt-Anleitung für die Erinnerungen |
 | `fonts/` | selbst gehostete Schriften |
 | `lib/` | Supabase-Bibliothek (`supabase-2.121.0.js`, Lizenz MIT) |
-| `images/monsters/` | gemalte Monsterbilder als WebP (`goblin`, `wolf`, `troll`), 320 × 320, transparent. Die anderen Gegner sind Zeichnungen in `icons.js`. Eigenes Bild einsetzen: Datei hier ablegen, ID in `MON_IMG` (`icons.js`) und Pfad in `ASSETS` (`sw.js`) eintragen |
+| `images/monsters/` | gemalte Monsterbilder als WebP (`goblin`, `wolf`, `troll`). Seit v37 ungenutzt (`MON_IMG` in `icons.js` ist leer), alle Gegner sind Zeichnungen, damit sie im Dungeon-Raum stehen können |
 
 Datenbank: Tabelle `public.quest_state(user_id uuid primary key references auth.users, data jsonb, updated_at timestamptz)` mit Row Level Security. Eine Zeile pro Nutzer, drei Regeln (lesen, anlegen, ändern jeweils nur für `auth.uid() = user_id`), Rechte für `authenticated` per `grant`.
 
@@ -165,7 +167,12 @@ state = {
 - **Klassen:** Krieger (Wuchtschlag, Wut), Jäger (Gezielter Schuss, Fokus), Schurke (Hinterhalt mit zwei Schlägen, Energie), Magier (Feuerball, Mana, spart durch Intelligenz Ressourcen). Eigene Anfangswerte, Tempo und Rüstung je Klasse.
 - **Kampf:** Simulation mit festem Startwert (`seed`), alle Würfe als Ereignisse zum Abspielen. W20 gegen Rüstung. Kritisch ab Wurf 20 minus Beweglichkeit/4 (nicht unter 14). Lebenspunkte `25 + Ausdauer×5 + (Level−1)×4`.
 - **Begleiter** (gefundene Tiere: Katze `fox`, Eule, Drache, Einhorn): eigene Werte, greift mit an, wird vom Monster in etwa einem Drittel der Fälle angegriffen. Das Einhorn heilt. Verloren ist ein Kampf erst, wenn der Charakter fällt, und auch das kostet nichts.
-- **Gegner:** 16 eigene Erfindungen. Stufe 1–5 haben je drei Gegner, dazu der Höhlentroll als Boss (ab Level 10). Man wählt die Stufe (`STAGES`), der Gegner wird zufällig gezogen. Siege geben 3 / 4 / 6 / 8 / 10 / 12 Münzen und mit 30–40 % Chance ein Ausrüstungsteil aus der Beute der Stufe (Doppeltes gibt 30 % des Preises in Münzen).
+- **Gegner:** 16 eigene Erfindungen in fünf Stufen plus Höhlentroll (`STAGES` in arena.js liefern Mindestlevel und Beutetabelle). Seit v37 kämpft man nicht mehr auf einer gewählten Stufe, sondern im Dungeon.
+- **Dungeon (seit v37, `dungeon.js`):** 6 Etagen (Wiese, Keller, Nebelpfad, Gewölbe, Glutberg, Trollhöhle), je 4 Räume und ein Etagenboss. Jeder Raum: 2–3 Gegner, danach ein Raumwächter mit Krone (Wiese/Keller +15 % Lebenspunkte, +5 % Schaden, später +30 % / +12 %, doppelte Münzen). Etagenboss (Glibberkönig, Rattenkönigin, Knochenfürst, Uraltes Dornenmaul, Schattenfürst; Wiese/Keller +40 % / +8 %, später +60 % / +15 %, vierfache Münzen; der Höhlentroll bleibt wie er ist). Die Trollhöhle leiht sich die Glutberg-Gegner mit +12 %. Aufbau jedes Raums fest aus Etage und Raumnummer (`hash`), also auf allen Geräten gleich. Mindestlevel und „nur mit Gefährten“ gelten je Etage. Alle beginnen in Raum 1 der Wiese.
+- **Fortschritt:** nur aus `battles` berechnet: `dg = "Etage-Raum-Platz"` (Platz `0`–`2` Gegner, `g` Raumwächter, `b` Boss, `c` Truhe). Ein Raum ist geschafft, wenn jeder Platz einmal gewonnen wurde. Aktuell ist der erste nicht geschaffte Raum (`dgPos`). Geschaffte Räume kann man erneut spielen: nur Münzen und Trophäen, keine Beute.
+- **Truhen:** 2 von 4 Räumen je Etage. Öffnen kostet keine Marke, geht erst, wenn der Raum geschafft ist, und gibt Münzen plus mit 70 % ein Ausrüstungsteil (`battles` mit `chest: true`, zählt nicht als Kampf). Ab Etage 2 ist in jeder zweiten Etage eine Truhe eine **Truhenmimik** (kämpft, kostet eine Marke, Beute sicher). Etagenboss: große Truhe mit sicherer Beute, bevorzugt noch fehlende Teile. Normale Gegner und Raumwächter geben keine Ausrüstung mehr.
+- **Ansicht:** Karte der Etage von oben (Räume mit Gängen, Nebel für noch Unbekanntes, Haken für Geschafftes), darunter der gewählte Raum isometrisch (Zimmer aus `house.js` ohne Fenster, mit Fackeln und Banner, Look je Etage) und eine Liste der Gegner mit Knöpfen. Gewählter Raum in `dgSel` (nur auf dem Gerät).
+- Simulation v37 (Kätzchen dabei, ohne Ausrüstung): Wiese auf Level 2 Gegner 99–100 %, Raumwächter 86–97 %, Boss auf Level 3 95–100 %; Keller auf Level 4 Raumwächter 86–97 %, Boss auf Level 5 92–99 %. Spätere Etagen auf Mindestlevel + 1 mit mittlerer Ausrüstung: Raumwächter 85–99 %, Bosse 55–80 %, Troll mit voller Katze auf Level 11 90–99 %.
 - **Trophäen:** Jeder Gegner hat ein eigenes Andenken (`TROPHIES`), 40 % Chance pro Sieg. Gespeichert wird nur `trophy: true` am Kampf, gezählt wird aus den Kämpfen (Sammlung → Trophäen).
 - **Ausrüstung:** 31 Teile in vier Plätzen mit Bonuswerten, 25–230 Münzen. **Tränke:** Heil-, Kraft-, Flink- und Glückstrank, vor dem Kampf wählbar, werden verbraucht.
 - **Seit v36:** Jede Stufe hat ein Mindestlevel (`minLevel`: 1, 2, 4, 6, 8, Boss 10). Ausrüstungsboni zählen halb (aufgerundet, in arena.js beim Anlegen von `GEAR`). Beweglichkeit wirkt schwächer auf Tempo (0,03 je Punkt), Kritisch (agi/5) und Rüstung (agi/4); Jäger und Schurke haben kleinere, Krieger und Magier größere Schadensfaktoren. Glutberg und Troll +25 % Lebenspunkte, +15 % Schaden.
@@ -210,6 +217,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v37:** Dungeon statt Arena-Stufen: 6 Etagen mit je 4 Räumen und Etagenboss, Raumwächter mit Krone, Truhen (manchmal eine Truhenmimik), große Truhe nach dem Boss, Karte von oben mit Gängen und isometrische Raumansicht. Alle Gegner als Ganzkörper-Zeichnungen (`monsters.js`, auch Goblin, Wolf und Troll statt der gemalten Büsten). Beute kommt nur noch aus Truhen.
 - **v36:** Langsameres Leveln (Level n → n+1: 75·n XP), bisher erreichte Level bleiben. Arena: Mindestlevel je Stufe (Boss ab Level 10), Ausrüstung zählt halb, Klassen angeglichen (Jäger und Schurke waren viel stärker), Glutberg und Boss stärker.
 - **v35:** Schrittweise Einführung nach aktiven Tagen mit Erklärkarten. Gefährte (Kätzchen) erst ab Tag 7, wächst bis Tag 21, Arena-Stufe 5 und Boss nur mit Gefährten. Belohnung für volle Daily-Tage: Edelsteingürtel und/oder Blumenvase (wählbar), Wochenbonus 25 Münzen. Ausgleichsmarken zum Nachtragen verpasster Dailies.
 - **v34:** Erinnerungen melden sich selbst wieder an, Hinweis auf Kämpfe nach Quests mit Zahl am Arena-Reiter, Funde und Beute bleiben als Fenster stehen, bis man sie wegtippt.
