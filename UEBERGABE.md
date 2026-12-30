@@ -1,7 +1,7 @@
 # Übergabe: Projekt „Questbuch“
 
 *Kontext für Claude und alle, die am Code arbeiten. Bitte vollständig lesen, bevor du etwas änderst.*
-*Stand: Version `questbuch-v34`.*
+*Stand: Version `questbuch-v35`.*
 
 ## 1. Worum es geht
 
@@ -122,6 +122,14 @@ state = {
 
 ## 5. Spielregeln (aktueller Stand)
 
+**Schrittweise Einführung (seit v35, `UNLOCKS` in app.js):** Bereiche öffnen sich nach *aktiven Tagen* (Quest erledigt oder Ruhetag; der heutige Tag zählt schon mit). Tag 1 Heute + Quests, Tag 2 Laden (und Trinken/Mahlzeiten/Einnahme auf „Heute“), Tag 3 Sammlung, Tag 4 Zuhause, Tag 5 Charakter gestalten (auch Kleiderschrank im Laden), Tag 6 Arena, Tag 7 Gefährte (Kätzchen), Tag 10 Garten. Für frisch Geöffnetes gibt es bis zu 2 Tage lang eine Erklärkarte auf „Heute“ (`settings.introSeen`). Bestehende Konten haben durch ihre bisherigen Tage alles offen.
+
+**Gefährte:** kommt an Tag 7. Bis Tag 14 Kätzchen (60 % Lebenspunkte und Schaden, kleiner im Zimmer), bis Tag 21 junge Katze (80 %), danach volle Stärke. Arena-Stufe 5 und der Boss (`PET_STAGE`) gehen nur mit Gefährten.
+
+**Volle Tage:** alle an dem Tag fälligen Dailies erledigt. Belohnung wählbar im Profil (`settings.dayReward`: Edelsteine, Blumenvase oder beides): Edelstein im Gürtel der Figur bzw. Blume in der Vase im Zimmer (Datensatz-ID `home-vase`), Wochenleiste auf „Heute“. Volle Woche Mo–So: +25 Münzen, berechnet in `totals()`.
+
+**Ausgleichsmarken:** eine zum Start plus eine je Erfolg. Damit lässt sich eine verpasste Daily der letzten 7 Tage nachtragen: Erledigung mit `token: true`, 0 XP, 0 Münzen. Zählt für Serie und volle Tage, nicht für Erfolge und Kampfmarken.
+
 | | Winzig | Leicht | Mittel | Schwer | Episch |
 |---|---|---|---|---|---|
 | XP | 5 | 10 | 25 | 50 | 100 |
@@ -201,6 +209,7 @@ state = {
 
 *(Neueste zuerst. Jede Arbeitssitzung hier einen kurzen Eintrag ergänzen.)*
 
+- **v35:** Schrittweise Einführung nach aktiven Tagen mit Erklärkarten. Gefährte (Kätzchen) erst ab Tag 7, wächst bis Tag 21, Arena-Stufe 5 und Boss nur mit Gefährten. Belohnung für volle Daily-Tage: Edelsteingürtel und/oder Blumenvase (wählbar), Wochenbonus 25 Münzen. Ausgleichsmarken zum Nachtragen verpasster Dailies.
 - **v34:** Erinnerungen melden sich selbst wieder an, Hinweis auf Kämpfe nach Quests mit Zahl am Arena-Reiter, Funde und Beute bleiben als Fenster stehen, bis man sie wegtippt.
 - **v33:** Fotos zu erledigten Quests mit Galerie im Questbuch (**einmalig `supabase/fotos.sql` ausführen**, vorher bleiben Fotos auf dem Gerät). Trinkerinnerung in Stunden und Minuten ab 15 Minuten (**Supabase-Funktion `erinnerungen` neu bereitstellen**).
 - **v32:** Kampf-Fenster zeigt den eigenen Charakter (Brustbild), wenn er als Avatar gewählt ist und kein Bild hochgeladen wurde (vorher nur das Klassen-Symbol).

@@ -654,3 +654,14 @@ label.switch input.timein, .pushopts select { width: auto; height: auto; display
 #tabs button[data-n]::after { content: attr(data-n); position: absolute; top: 0; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--gold-bright); color: #2d1b0f; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
 .fightbar { width: max-content; }
 .barx { flex: none; width: 36px; height: 36px; background: none; border: none; color: inherit; font-size: 15px; }
+
+/* v35: Einführung, volle Tage, Nachtragen */
+.card.intro { border-left: 5px solid var(--gold, #e6aa35); }
+.card.intro p { margin: 6px 0 10px; }
+.locked-area { margin-top: 10px; }
+.weekstrip { padding: 10px 12px; }
+.ws-row { display: flex; justify-content: space-between; margin: 8px 0 4px; }
+.ws-day { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; opacity: .9; }
+.ws-day.miss { opacity: .55; }
+.makeup-list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow: auto; margin: 10px 0; }
+#tabs button[hidden] { display: none; }

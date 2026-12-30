@@ -193,6 +193,16 @@
   function fill(o, g) { var r = {}, k, s = START[g] || START.n; for (k in BASE) r[k] = BASE[k]; for (k in s) r[k] = s[k]; for (k in (o || {})) if (o[k] != null) r[k] = o[k]; return r; }
 
   // Figur zeichnen. opt.asleep: Augen zu, nichts in der Hand
+  // Edelsteingürtel für volle Tage: gems = 7 Farben oder '' (leerer Platz), Mo bis So
+  function gemBelt(gems) {
+    var s = P('M40 104Q60 109 80 104L80.6 111Q60 116 39.4 111Z', '#7a4a26', 1.8) + L('M41 107.5Q60 112.5 79 107.5', '#a8743f', 0.9);
+    gems.forEach(function (c, i) {
+      var x = 43.5 + i * 5.5, y = 107.6 + Math.sin((i / 6) * Math.PI) * 2.3;
+      s += c ? P('M' + x + ' ' + (y - 2.6) + 'L' + (x + 2.3) + ' ' + y + 'L' + x + ' ' + (y + 2.6) + 'L' + (x - 2.3) + ' ' + y + 'Z', c, 1) + F('M' + (x - 0.9) + ' ' + (y - 0.6) + 'l0.9 -1.2 0.5 1.2z', '#fff', 0.7)
+        : '<circle cx="' + x + '" cy="' + y + '" r="1.3" fill="#3b2414" opacity=".55"/>';
+    });
+    return s;
+  }
   function draw(o, opt) {
     o = fill(o); opt = opt || {};
     var hair = HAIR[o.hair] || HAIR.short, top = TOP[o.top] ? o.top : 'tunic', coat = COAT[o.coat], hat = HAT[o.hat];
@@ -208,6 +218,7 @@
     s += P('M54 68H66V80H54Z', o.skin) + F('M55 70H65V75Q60 78 55 75Z', '#000', 0.12);
     s += TOP[top](o.topCol);
     if (coat) s += coat.s(o.coatCol);
+    if (opt.gems) s += gemBelt(opt.gems);
     // Arme mit Bündchen, Hände
     var arm = item ? 'M75 84Q87 90 91 100' : 'M75 84Q81 96 83 107', cuff = shade(sleeve, -0.3);
     s += limb('M45 84Q39 96 37 107', sleeve, 8) + limb(arm, sleeve, 8);

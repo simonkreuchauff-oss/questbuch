@@ -181,7 +181,7 @@
   }
 
   function small(r, size, stageOf, asleep) {
-    var pet = isPet(r), g = r.kind === 'me' ? (HOUSE.meArt ? HOUSE.meArt(asleep) : null) : pet ? window.qbRaw('pet', r.ref) : window.qbRaw(r.kind, r.kind === 'plant' ? stageOf(r.ref) : r.ref);
+    var pet = isPet(r), g = r.kind === 'vase' ? (HOUSE.vaseArt ? HOUSE.vaseArt() : null) : r.kind === 'me' ? (HOUSE.meArt ? HOUSE.meArt(asleep) : null) : pet ? window.qbRaw('pet', r.ref) : window.qbRaw(r.kind, r.kind === 'plant' ? stageOf(r.ref) : r.ref);
     var dress = pet && HOUSE.petDress ? HOUSE.petDress(r.ref) : { back: '', front: '' }; // Ausrüstung des Gefährten (petgear.js)
     if (pet) g = { vb: g.vb, s: '<g class="petbody' + (asleep ? ' asleep' : '') + '">' + dress.back + (asleep ? g.asleep : g.s) + dress.front + '</g>' + (asleep ? '<text class="zzz" x="52" y="24">z</text><text class="zzz b" x="60" y="12">z</text>' : '') };
     var h = hz(r);
@@ -242,7 +242,7 @@
       return '<g class="pl' + (r.id === sel ? ' sel' : '') + '" data-pid="' + r.id + '"' + (look.tap && isPet(r) ? ' data-action="pet-tap" data-pet="' + r.ref + '"' : '') + ' transform="translate(' + x + ' ' + y + ')"><title>' + label(r) + '</title>' + inner + '</g>';
     }
     var html = '';
-    top.filter(function (r) { return isWall(r) && !hiddenWall(r); }).concat(order(top.filter(function (r) { return !isWall(r); }))).forEach(function (r) { var a = anchor(r); html += draw(r, a[0], a[1], isPet(r) ? 54 : r.kind === 'me' ? 78 : SIZE[r.kind]); });
+    top.filter(function (r) { return isWall(r) && !hiddenWall(r); }).concat(order(top.filter(function (r) { return !isWall(r); }))).forEach(function (r) { var a = anchor(r); html += draw(r, a[0], a[1], isPet(r) ? Math.round(54 * (HOUSE.petSize ? HOUSE.petSize(r.ref) : 1)) : r.kind === 'me' ? 78 : r.kind === 'vase' ? 40 : SIZE[r.kind]); });
     // look.garden: Wiese mit Zaun statt Wänden, ohne Fenster und Tür (garden.js)
     if (look.garden) return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Garten">' + window.qbRaw('garden', 'bg') + html + '</svg>';
     return '<svg id="room" viewBox="-182 -140 364 334" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Dein Zimmer">' + background(view || 0, look) + html + fixed(view || 0, true) + '</svg>';

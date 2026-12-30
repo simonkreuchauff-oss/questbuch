@@ -356,7 +356,158 @@
         ${items.length < LIST_MAX ? `<form class="list-add" data-kind="${k}"><input type="text" name="t" maxlength="80" placeholder="Hinzufügen …" autocomplete="off"><button class="btn small" type="submit" aria-label="Hinzufügen">+</button></form>` : ''}</div>`;
     }).join('');
   }
-  const dayCards = () => mealCard() + drinkCard() + medCard() + listCard();
+  const dayCards = () => (isOpen('shop') ? mealCard() + drinkCard() + medCard() : '') + listCard();
+
+  // -------------------------------------------------------------------
+  //  Schrittweise Einführung: Bereiche gehen nach aktiven Tagen auf (ein Tag zählt mit
+  //  einer erledigten Quest oder einem Ruhetag). Der heutige Tag zählt schon mit, bevor
+  //  etwas passiert ist. Bisherige Tage zählen mit, bestehende Konten haben also alles offen.
+  //  Zu jedem neuen Bereich gibt es einmal eine Erklärkarte (settings.introSeen).
+  // -------------------------------------------------------------------
+  const UNLOCKS = [
+    { id: 'shop', day: 2, icon: '🎁', n: 'Der Laden ist offen', d: 'Hier tauschst du Münzen gegen eigene Belohnungen und vieles mehr. Neu auf „Heute“: Trinken mit deiner Pflanze und Mahlzeiten. Abschalten kannst du beides im Profil.', go: 'rewards' },
+    { id: 'collection', day: 3, icon: '🏆', n: 'Deine Sammlung', d: 'Erfolge, Funde und Trophäen auf einen Blick. Für jeden Erfolg gibt es auch eine Ausgleichsmarke.', go: 'collection' },
+    { id: 'home', day: 4, icon: '🏡', n: 'Dein Zuhause', d: 'In der Sammlung wartet ein eigenes Zimmer. Richte es mit Funden und Möbeln ein.', go: 'home' },
+    { id: 'char', day: 5, icon: '✂️', n: 'Charakter gestalten', d: 'Gesicht, Frisur, Kleidung und mehr. Deine Figur zieht dann auch in dein Zimmer.', go: 'char' },
+    { id: 'arena', day: 6, icon: '⚔️', n: 'Die Arena', d: 'Jede erledigte Quest gibt eine Kampfmarke. Wähle eine Klasse und tritt gegen Gegner an. Verlieren kostet nichts.', go: 'arena' },
+    { id: 'pet', day: 7, icon: '🐱', n: 'Ein Kätzchen zieht ein!', d: 'In den nächsten zwei Wochen wächst es heran und wird stärker. Mit ihm schaffst du auch die schweren Arena-Stufen.', go: 'home' },
+    { id: 'garden', day: 10, icon: '🌿', n: 'Der Garten', d: 'Neben deinem Zimmer gibt es jetzt einen Garten mit eigenen Gartensachen.', go: 'garden' }
+  ];
+  const dayNum = () => { const d = activeDays(); return d.size + (d.has(today()) ? 0 : 1); };
+  const isOpen = (id) => { const u = UNLOCKS.find(x => x.id === id); return !u || dayNum() >= u.day; };
+  const tabOpen = (t) => ({ rewards: 'shop', collection: 'collection', arena: 'arena' }[t] ? isOpen({ rewards: 'shop', collection: 'collection', arena: 'arena' }[t]) : true);
+  const lockLine = (id) => { const u = UNLOCKS.find(x => x.id === id); return `<div class="card small muted locked-area">🔒 ${u.icon} ${esc(u.n)} – kommt an deinem ${u.day}. Tag (noch ${u.day - dayNum()} ${u.day - dayNum() === 1 ? 'Tag' : 'Tage'} mit einer Quest oder einem Ruhetag)</div>`; };
+  function introCard() {
+    const n = dayNum(), seen = state.settings.introSeen || {};
+    if (n <= 1 && !seen.welcome) return `<div class="card intro"><b>👋 Willkommen im Questbuch!</b><p class="small">Heute geht es nur um deine Quests. An jedem Tag, an dem du etwas schaffst oder dir einen Ruhetag nimmst, öffnet sich etwas Neues.</p><div class="row" style="gap:8px"><button class="btn small" data-action="intro-ok" data-id="welcome">Los geht's</button></div></div>`;
+    // Nur was gerade erst aufgegangen ist, bekommt eine Karte. Ältere Freischaltungen gelten als bekannt.
+    const u = UNLOCKS.find(x => n >= x.day && n <= x.day + 2 && !seen[x.id]);
+    if (u) return `<div class="card intro"><b>${u.icon} Neu: ${esc(u.n)}</b><p class="small">${esc(u.d)}</p><div class="row" style="gap:8px"><button class="btn small" data-action="intro-go" data-id="${u.id}">Ansehen</button><button class="btn small secondary" data-action="intro-ok" data-id="${u.id}">Später</button></div></div>`;
+    const next = UNLOCKS.find(x => n < x.day);
+    return next ? `<p class="hint center">Als Nächstes: ${next.icon} ${esc(next.n.replace(/ ist offen| zieht ein!/, ''))} an deinem ${next.day}. Tag</p>` : '';
+  }
+  const introSeen = (id) => setSettings({ introSeen: { ...(state.settings.introSeen || {}), [id]: 1 } });
+  function introGo(id) {
+    const u = UNLOCKS.find(x => x.id === id);
+    if (!u) return;
+    state.settings = { ...state.settings, introSeen: { ...(state.settings.introSeen || {}), [id]: 1 }, updatedAt: now() };
+    if (u.go === 'char') { charEdit = true; tab = 'profile'; }
+    else if (u.go === 'home' || u.go === 'garden') { tab = 'collection'; collectionView = 'home'; houseArea = u.go === 'garden' ? 'garden' : 'room'; }
+    else tab = u.go;
+    commit(); window.scrollTo(0, 0);
+  }
+  // Der Gefährte (Kätzchen) kommt an Tag 7 und wächst bis Tag 21 zur Katze heran
+  const petHere = () => isOpen('pet');
+  function petGrow(id) {
+    if (id !== 'fox') return { f: 1, label: '' };
+    const n = dayNum();
+    return n < 14 ? { f: 0.6, label: 'Kätzchen', next: 14 - n } : n < 21 ? { f: 0.8, label: 'Junge Katze', next: 21 - n } : { f: 1, label: '' };
+  }
+  const petWait = () => `<div class="card center muted">🐾 Dein Gefährte kommt an deinem 7. Tag. Noch ${7 - dayNum()} ${7 - dayNum() === 1 ? 'Tag' : 'Tage'}.</div>`;
+
+  // -------------------------------------------------------------------
+  //  Volle Tage: alle an dem Tag fälligen Dailies erledigt (auch nachgetragen).
+  //  Belohnung je nach settings.dayReward ('both' | 'gem' | 'vase'): ein Edelstein im Gürtel
+  //  und/oder eine Blume in der Vase im Zimmer. Eine volle Woche (Mo–So) gibt WEEK_BONUS Münzen,
+  //  berechnet in totals(). Ruhetage sind keine vollen Tage, kosten aber auch nichts.
+  // -------------------------------------------------------------------
+  const WEEK_BONUS = 25;
+  const dayReward = () => ['gem', 'vase', 'both'].includes(state.settings.dayReward) ? state.settings.dayReward : 'both';
+  const gemOn = () => dayReward() !== 'vase', vaseOn = () => dayReward() !== 'gem';
+  const DAY_MS = 86400000;
+  const PET_STAGE = 5; // ab Arena-Stufe 5 (Glutberg und Boss) nur mit Gefährten
+  // Edelsteine im Gürtel der Figur: Farben der vollen Tage dieser Woche
+  const beltGems = () => gemOn() ? weekSlots().map((s, i) => s === 'full' ? GEM_COLS[i] : '') : null;
+  // Dailies, die an einem Tag fällig waren (gab es schon, war nicht gelöscht, Wochentag passt)
+  function dailiesOn(k) {
+    const d = parseKey(k), wd = weekday(d), start = d.getTime(), end = start + DAY_MS;
+    return Object.values(state.quests).filter(q => q.type === 'daily' && (!q.createdAt || q.createdAt < end) && (!q.deleted || (q.updatedAt || 0) >= end)
+      && ((q.weekdays && q.weekdays.length) ? q.weekdays : [1, 2, 3, 4, 5, 6, 7]).includes(wd));
+  }
+  let fullMemo = { key: '', days: null };
+  function fullDays() { // Set der vollen Tage
+    const cs = alive('completions');
+    const key = cs.length + '|' + cs.reduce((m, c) => Math.max(m, c.updatedAt || 0), 0) + '|' + Object.values(state.quests).reduce((m, q) => Math.max(m, q.updatedAt || 0), 0) + '|' + today();
+    if (fullMemo.key === key) return fullMemo.days;
+    const by = {};
+    cs.forEach(c => { if (c.type === 'daily' || (state.quests[c.questId] || {}).type === 'daily') (by[c.date] = by[c.date] || new Set()).add(c.questId); });
+    const days = new Set();
+    Object.keys(by).forEach(k => { const due = dailiesOn(k); if (due.length && due.every(q => by[k].has(q.id))) days.add(k); });
+    fullMemo = { key, days };
+    return days;
+  }
+  // Die sieben Tage der Woche: 'full', 'miss' (vorbei, nicht voll), 'open' (heute oder später)
+  function weekSlots(wk = weekKey()) {
+    const full = fullDays(), t = today(), out = [];
+    for (let i = 0; i < 7; i++) { const d = parseKey(wk); d.setDate(d.getDate() + i); const k = dateKey(d); out.push(full.has(k) ? 'full' : k < t ? 'miss' : 'open'); }
+    return out;
+  }
+  function fullWeeks() {
+    const weeks = {};
+    fullDays().forEach(k => { const w = weekKey(parseKey(k)); weeks[w] = (weeks[w] || 0) + 1; });
+    return Object.keys(weeks).filter(w => weeks[w] === 7);
+  }
+  const GEM_COLS = ['#d8402f', '#f27a2a', '#ffd23f', '#4f9a5a', '#4fa3c7', '#9b6fd6', '#e8f4ff'];
+  const gemIcon = (i, s, size) => `<svg viewBox="0 0 20 20" width="${size}" height="${size}" aria-hidden="true">${s === 'full' ? `<path d="M10 2L17 8L10 18L3 8Z" fill="${GEM_COLS[i]}" stroke="#2b170b" stroke-width="1.6" stroke-linejoin="round"/><path d="M6 8L10 4L11 8Z" fill="#fff" opacity=".6"/>` : `<path d="M10 2L17 8L10 18L3 8Z" fill="${s === 'miss' ? '#cbb68e' : '#efe2c4'}" stroke="#2b170b" stroke-width="1.2" stroke-dasharray="${s === 'miss' ? '0' : '2 2'}" stroke-linejoin="round" opacity=".7"/>`}</svg>`;
+  const flowerIcon = (i, s, size) => `<svg viewBox="0 0 20 20" width="${size}" height="${size}" aria-hidden="true">${s === 'full' ? `<path d="M10 11V19" stroke="#3f7a2a" stroke-width="2"/>${[0, 1, 2, 3, 4].map(p => `<circle cx="${(10 + Math.cos(p * 1.2566) * 4).toFixed(1)}" cy="${(8 + Math.sin(p * 1.2566) * 4).toFixed(1)}" r="3.4" fill="${GEM_COLS[i]}" stroke="#2b170b" stroke-width="1"/>`).join('')}<circle cx="10" cy="8" r="2.2" fill="#ffd23f" stroke="#2b170b" stroke-width="1"/>` : `<circle cx="10" cy="10" r="6" fill="none" stroke="#2b170b" stroke-width="1.2" stroke-dasharray="${s === 'miss' ? '0' : '2 2'}" opacity=".45"/>`}</svg>`;
+  // Vase im Zimmer: eine Blume für jeden vollen Tag der Woche
+  function vaseSvg(sl) {
+    const xs = [18, 24, 30, 36, 42, 27, 33], tops = [20, 14, 9, 13, 19, 4, 5];
+    let s = '';
+    sl.forEach((st, i) => {
+      if (st !== 'full') return;
+      const x = xs[i], y = tops[i];
+      s += `<path d="M30 40Q${(30 + x) / 2} ${(40 + y) / 2 + 4} ${x} ${y + 3}" fill="none" stroke="#2b170b" stroke-width="2.6"/><path d="M30 40Q${(30 + x) / 2} ${(40 + y) / 2 + 4} ${x} ${y + 3}" fill="none" stroke="#4f9a5a" stroke-width="1.3"/>`;
+      s += [0, 1, 2, 3, 4].map(p => `<circle cx="${(x + Math.cos(p * 1.2566) * 2.6).toFixed(1)}" cy="${(y + Math.sin(p * 1.2566) * 2.6).toFixed(1)}" r="2.3" fill="${GEM_COLS[i]}" stroke="#2b170b" stroke-width=".9"/>`).join('') + `<circle cx="${x}" cy="${y}" r="1.5" fill="#ffd23f" stroke="#2b170b" stroke-width=".8"/>`;
+    });
+    return s + '<path d="M22 36H38L40 42Q42 50 37 57H23Q18 50 20 42Z" fill="#7cb7d6" stroke="#2b170b" stroke-width="2"/><path d="M21 36H39V39H21Z" fill="#5c9cc0" stroke="#2b170b" stroke-width="1.6"/><path d="M24 44Q23 50 25 54" fill="none" stroke="#fff" stroke-width="1.4" opacity=".6"/>';
+  }
+  function weekStripCard() {
+    const sl = weekSlots(), n = sl.filter(s => s === 'full').length, ic = gemOn() ? gemIcon : flowerIcon;
+    return `<div class="card weekstrip"><div class="row" style="justify-content:space-between;align-items:center"><b class="small">${gemOn() ? '💎 Edelsteingürtel' : '🌷 Blumenvase'} · ${n}/7</b><span class="muted small">Volle Woche: +${WEEK_BONUS} 🪙</span></div>
+      <div class="ws-row">${sl.map((s, i) => `<span class="ws-day ${s}">${ic(i, s, 26)}<small>${DAY_NAMES[i].slice(0, 2)}</small></span>`).join('')}</div>
+      <div class="muted small">Ein Stein${vaseOn() && gemOn() ? ' und eine Blume' : ''} für jeden Tag, an dem alle Dailies geschafft sind.</div></div>`;
+  }
+
+  // -------------------------------------------------------------------
+  //  Ausgleichsmarken: eine verpasste Daily der letzten 7 Tage nachtragen (ohne XP und Münzen,
+  //  zählt für Serie und volle Tage). Eine Marke zum Start, eine für jeden Erfolg.
+  //  Nachgetragene Erledigungen haben token: true.
+  // -------------------------------------------------------------------
+  const MAKEUP_DAYS = 7;
+  const makeupLeft = () => Math.max(0, 1 + alive('achievements').length - alive('completions').filter(c => c.token).length);
+  function missedDailies() {
+    const out = [], d = dayNow();
+    for (let i = 1; i <= MAKEUP_DAYS; i++) {
+      const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i), k = dateKey(x);
+      const done = new Set(alive('completions').filter(c => c.date === k).map(c => c.questId));
+      dailiesOn(k).filter(q => !q.deleted && !done.has(q.id)).forEach(q => out.push({ k, q }));
+    }
+    return out;
+  }
+  function makeupCard() {
+    if (!isOpen('collection')) return '';
+    const m = missedDailies();
+    if (!m.length) return '';
+    return `<div class="card row small"><span>🎟️</span><div class="grow"><b>${makeupLeft()} ${makeupLeft() === 1 ? 'Ausgleichsmarke' : 'Ausgleichsmarken'}</b><div class="muted">Etwas aus den letzten ${MAKEUP_DAYS} Tagen nachtragen.</div></div><button class="btn small secondary" data-action="makeup">Nachtragen</button></div>`;
+  }
+  function makeupDialog() {
+    const m = missedDailies(), left = makeupLeft();
+    openModal(`<h3>🎟️ Nachtragen</h3><p class="small muted">${left ? `Du hast ${left} ${left === 1 ? 'Marke' : 'Marken'}. Nachgetragenes zählt für deine Serie und volle Tage, gibt aber keine XP oder Münzen.` : 'Gerade keine Marke übrig. Neue gibt es für jeden Erfolg.'}</p>
+      <div class="makeup-list">${m.map(({ k, q }) => `<div class="row"><div class="grow"><b>${esc(q.title)}</b><div class="muted small">${fmtDate(k)}</div></div><button class="btn small" data-mk="${q.id}|${k}" ${left ? '' : 'disabled'}>Nachtragen</button></div>`).join('') || '<p class="muted">Nichts verpasst.</p>'}</div>
+      <div class="actions"><button class="btn secondary" data-m="cancel">Schließen</button></div>`, (el) => {
+      el.querySelector('[data-m=cancel]').onclick = closeModal;
+      el.querySelectorAll('[data-mk]').forEach(b => { b.onclick = () => { const [qid, k] = b.dataset.mk.split('|'); closeModal(); makeup(qid, k); }; });
+    });
+  }
+  function makeup(qid, k) {
+    const q = state.quests[qid];
+    if (!q || makeupLeft() <= 0 || !missedDailies().some(x => x.q.id === qid && x.k === k)) return;
+    const wasFull = fullDays().has(k);
+    put('completions', { id: uid(), questId: q.id, title: q.title, difficulty: q.difficulty, source: q.source, type: q.type, date: k, week: weekKey(parseKey(k)), ts: now(), xp: 0, coins: 0, token: true });
+    commit();
+    toast(`„${q.title}“ nachgetragen ✓`, !wasFull && fullDays().has(k) ? `Der ${fmtDate(k)} ist jetzt ein voller Tag ✨` : 'Deine Serie freut sich.');
+  }
 
   // -------------------------------------------------------------------
   //  Trinken und Pflanzen (Logik in house.js)
@@ -428,6 +579,7 @@
   const canHangHere = (r) => houseArea === 'room' && HO.canHang(r);
   const START_SHELF = { id: 'start-shelf', kind: 'furn', ref: 'shelf', u: 2.5, v: 0, dir: 0 }; // das erste Regal gehört allen
   const HOME_PET = 'home-pet';
+  const HOME_VASE = 'home-vase'; // Blumenvase für volle Tage, steht da, solange die Vase gewählt ist
   const HOME_ME = 'home-me'; // der eigene Charakter (charmaker.js), steht da, sobald er gestaltet ist
   const HOUSE_CATS = { furn: 'Möbel', plant: 'Pflanzen', item: 'Fundstücke', tro: 'Trophäen' };
   const LOOK_CATS = { wall: 'Tapeten', floor: 'Böden' };
@@ -455,24 +607,26 @@
     if (kind === 'furn') Object.keys(HO.FURN).forEach(id => { const n = furnCount(id); if (n) out[id] = n; });
     else {
       alive('drops').forEach(d => { if (ITEM_BY_ID[d.itemId]) out[d.itemId] = (out[d.itemId] || 0) + 1; });
-      ownedPets().forEach(id => { out[id] = 1; }); // jedes Tier gibt es nur einmal
+      if (petHere()) ownedPets().forEach(id => { out[id] = 1; }); // jedes Tier gibt es nur einmal
     }
     return out;
   }
-  const houseName = (r) => r.kind === 'me' ? (state.settings.name || defaultName()) : r.kind === 'furn' ? HO.FURN[r.ref].n : r.kind === 'tro' ? AR.TROPHIES[r.ref].n
+  const houseName = (r) => r.kind === 'vase' ? 'Blumenvase' : r.kind === 'me' ? (state.settings.name || defaultName()) : r.kind === 'furn' ? HO.FURN[r.ref].n : r.kind === 'tro' ? AR.TROPHIES[r.ref].n
     : r.kind === 'plant' ? HO.PLANTS[state.plants[r.ref].kind].n : PETS.includes(r.ref) ? petName(r.ref) : ITEM_BY_ID[r.ref].n;
   // Was im Zimmer steht. Sachen, die es nicht mehr gibt (z. B. nach „Rückgängig“), werden übersprungen.
   // Alles, was aufgestellt ist, in Zimmer und Garten zusammen (zum Zählen)
   function housePlacedAll() {
-    const own = {}, all = alive('house').filter(r => r.id !== HOME_PET && r.id !== HOME_ME);
+    const own = {}, all = alive('house').filter(r => r.id !== HOME_PET && r.id !== HOME_ME && r.id !== HOME_VASE);
     if (!state.house[START_SHELF.id]) all.unshift(START_SHELF);
     Object.keys(HOUSE_CATS).forEach(k => { own[k] = { ...houseOwned(k) }; });
     const list = all.filter(r => own[r.kind] && own[r.kind][r.ref]-- > 0 && (r.kind !== 'furn' || isGardenFurn(r.ref) === (areaOf(r) === 'garden')));
     // Der aktuelle Gefährte wohnt immer hier. Wer noch keinen Platz für ihn ausgesucht hat, findet ihn im Zimmer auf dem Boden.
     const pet = currentPet(), spot = state.house[HOME_PET];
-    if (!list.some(r => r.kind === 'item' && r.ref === pet)) list.push({ ...(spot && !spot.deleted ? spot : HO.freeSpot(list.filter(r => areaOf(r) === 'room'))), id: HOME_PET, kind: 'item', ref: pet });
+    if (petHere() && !list.some(r => r.kind === 'item' && r.ref === pet)) list.push({ ...(spot && !spot.deleted ? spot : HO.freeSpot(list.filter(r => areaOf(r) === 'room'))), id: HOME_PET, kind: 'item', ref: pet });
     // Der eigene Charakter wohnt auch hier
     const me = state.house[HOME_ME];
+    const vase = state.house[HOME_VASE];
+    if (vaseOn()) list.push({ ...(vase && !vase.deleted ? vase : HO.freeSpot(list.filter(r => areaOf(r) === 'room'))), id: HOME_VASE, kind: 'vase', ref: 'vase' });
     if (CH && state.settings.avatar === 'look') list.push({ ...(me && !me.deleted ? me : HO.freeSpot(list.filter(r => areaOf(r) === 'room'))), id: HOME_ME, kind: 'me', ref: 'me' });
     // Steht das Möbel nicht mehr da, kommt die Sache darauf auf den Boden
     return list.map(r => r.on && !list.some(x => x.id === r.on) ? { ...r, on: undefined, slot: undefined } : r);
@@ -528,7 +682,7 @@
   }
   // Knöpfe für das ausgewählte Stück (unter dem Zimmer und direkt daneben)
   function houseSelButtons(sel) {
-    const pet = (sel.kind === 'item' && sel.ref === currentPet()) || sel.kind === 'me';
+    const pet = (sel.kind === 'item' && sel.ref === currentPet()) || sel.kind === 'me' || sel.kind === 'vase';
     return (sel.kind === 'furn' ? '<button class="btn small secondary" data-action="home-turn">Drehen</button>' : '') +
       (canHangHere(sel) ? `<button class="btn small secondary" data-action="home-hang">${sel.hang ? 'Abnehmen' : 'Aufhängen'}</button>` : '') +
       (sel.kind !== 'furn' ? `<button class="btn small secondary" data-action="home-move">${houseArea === 'garden' ? 'Ins Zimmer' : 'In den Garten'}</button>` : '') +
@@ -548,7 +702,7 @@
   }
   function houseStore(id) {
     const list = housePlaced(), r = list.find(x => x.id === (id || houseSel));
-    if (!r || r.kind === 'me') return;
+    if (!r || r.kind === 'me' || r.kind === 'vase') return;
     if (!state.house[r.id]) saveSpot(r);
     list.filter(x => x.id === r.id || x.on === r.id).forEach(x => remove('house', x.id));
     houseSel = '';
@@ -559,7 +713,8 @@
     const list = houseShown(), sel = houseEdit && list.find(r => r.id === houseSel);
     const garden = houseArea === 'garden' && !!HO.GARDEN;
     if (garden && LOOK_CATS[houseCat]) houseCat = 'furn'; // Tapeten und Böden gibt es nur drinnen
-    let html = `${HO.GARDEN ? `<div class="chips areatabs"><button class="chipbtn ${garden ? '' : 'active'}" data-action="home-area" data-v="room">🏠 Zimmer</button><button class="chipbtn ${garden ? 'active' : ''}" data-action="home-area" data-v="garden">🌿 Garten</button></div>` : ''}
+    if (!isOpen('garden')) houseArea = 'room';
+    let html = `${HO.GARDEN && isOpen('garden') ? `<div class="chips areatabs"><button class="chipbtn ${garden ? '' : 'active'}" data-action="home-area" data-v="room">🏠 Zimmer</button><button class="chipbtn ${garden ? 'active' : ''}" data-action="home-area" data-v="garden">🌿 Garten</button></div>` : ''}
       <div class="room ${houseEdit ? 'edit' : ''}${garden ? ' garden' : ''}">${HO.scene(list, sel ? sel.id : '', plantStage, r => esc(houseName(r)), houseView, { wall: lookNow('wall').slice(5), floor: lookNow('floor').slice(6), asleep: petAsleep(), tap: !houseEdit, garden })}
       <button class="roomturn l" data-action="home-view" data-n="3" aria-label="Zimmer nach links drehen">↺</button>
       <button class="roomturn r" data-action="home-view" data-n="1" aria-label="Zimmer nach rechts drehen">↻</button>${sel ? (() => {
@@ -609,7 +764,7 @@
     const x = d.a[0] + dx, y = d.a[1] + dy;
     // Aus dem Zimmer gezogen: beim Loslassen wird es weggeräumt (der aktuelle Gefährte bleibt immer da)
     const box = $('#room').getBoundingClientRect();
-    d.out = !(d.r.kind === 'item' && d.r.ref === currentPet()) && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
+    d.out = !(d.r.kind === 'item' && d.r.ref === currentPet()) && d.r.kind !== 'me' && d.r.kind !== 'vase' && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
     d.g.classList.toggle('out', d.out);
     const s = d.r.kind === 'furn' || d.r.kind === 'me' || d.r.hang ? null : HO.nearSlot(d.list, d.r, x, y);
     d.next = s ? { ...d.r, on: s.on, slot: s.slot } : HO.place(d.r, x, y);
@@ -700,7 +855,7 @@
   // Kampfmarken: jede erledigte Quest gibt eine, jeder Kampf kostet eine
   const fightTokens = () => {
     const since = state.settings.arenaSince || 0;
-    const earned = alive('completions').filter(c => (c.ts || 0) >= since).length;
+    const earned = alive('completions').filter(c => !c.token && (c.ts || 0) >= since).length;
     const used = alive('battles').filter(b => (b.ts || 0) >= since).length;
     return Math.max(0, earned - used);
   };
@@ -835,7 +990,7 @@
     Object.keys(CH.PARTS).forEach(slot => CH.PARTS[slot].forEach(p => { if (p.get && p.get.season === season) sParts.push({ slot, p }); }));
     sParts.sort((a, b) => a.p.get.need - b.p.get.need);
     return `<div class="greeting"><h1>Charakter gestalten</h1><p>Alles wird sofort gespeichert.</p></div>
-      <div class="card cm-stage">${CH.svg(o, 200, 'full')}
+      <div class="card cm-stage">${CH.svg(o, 200, 'full', { gems: beltGems() })}
         <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button class="btn small secondary" data-action="wear-dice">🎲 Würfeln</button><button class="btn small" data-action="char-done">Fertig</button></div></div>
       <div class="chips cm-tabs">${CH.SLOTS.map(s => `<button class="chipbtn${s.id === cur.id ? ' active' : ''}" data-action="wear-tab" data-id="${s.id}">${s.label}</button>`).join('')}</div>
       <div class="card">${body}</div>
@@ -869,7 +1024,12 @@
     Object.values(petEquipOf(id)).forEach(g => { const it = AR && AR.GEAR[g]; if (it) Object.keys(it.bonus).forEach(k => { b[k] += it.bonus[k]; }); });
     return b;
   }
-  const petStats = () => { const id = currentPet(); return AR && AR.derivePet ? AR.derivePet(id, petAllocOf(id), playerLevel(), mealsFedToday() * MEAL_HP_PCT, petGearBonus(id)) : null; };
+  // Das Kätzchen ist anfangs schwächer und wächst bis zum 21. Tag zur vollen Stärke heran
+  const petStats = () => {
+    const id = currentPet(), p = AR && AR.derivePet ? AR.derivePet(id, petAllocOf(id), playerLevel(), mealsFedToday() * MEAL_HP_PCT, petGearBonus(id)) : null;
+    const f = petGrow(id).f;
+    return p && f < 1 ? { ...p, maxHp: Math.round(p.maxHp * f), dmg: p.dmg * f, grow: petGrow(id) } : p;
+  };
   // Gefährte mit angelegter Ausrüstung als Bild
   function petArt(id, size) {
     const g = window.qbRaw && window.qbRaw('pet', id);
@@ -878,9 +1038,11 @@
     return `<svg class="qbi" viewBox="${g.vb}" width="${size}" height="${size}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d.back}${g.s}${d.front}</svg>`;
   }
   if (HO && CH) { // eigener Charakter im Zimmer: stehend, nachts schlafend (im Bett nur der Kopf)
-    HO.meArt = (asleep) => ({ vb: CH.VB.room, s: CH.draw(lookOf(), { asleep }) + (asleep ? '<text class="zzz" x="96" y="40">z</text><text class="zzz b" x="108" y="24">z</text>' : '') });
+    HO.meArt = (asleep) => ({ vb: CH.VB.room, s: CH.draw(lookOf(), { asleep, gems: beltGems() }) + (asleep ? '<text class="zzz" x="96" y="40">z</text><text class="zzz b" x="108" y="24">z</text>' : '') });
     HO.meHead = () => ({ vb: CH.VB.head, s: CH.head(lookOf(), true) });
   }
+  if (HO) HO.petSize = (ref) => petGrow(ref).f; // Kätzchen ist kleiner (house.js)
+  if (HO) HO.vaseArt = () => ({ vb: '0 0 60 60', s: vaseSvg(weekSlots()) });
   if (HO) HO.petDress = (ref) => window.qbPetDress ? window.qbPetDress(ref, petEquipOf(ref)) : { back: '', front: '' };
   const petPortrait = (id, size) => petImg(id) ? `<img src="${petImg(id)}" alt="">` : petArt(id, Math.round(size * 0.7));
   function hunger() {
@@ -921,7 +1083,7 @@
         <div class="portrait ${c ? 'cls-' + c.cls : ''}">${img ? `<img src="${img}" alt="">` : avatarIcon(myAvatar(), 72)}</div>
         <div class="grow"><div class="char-name">${esc(state.settings.name || defaultName())}</div>
           <div class="muted small">${c ? clsName(c.cls) + ' · ' : ''}Level ${lvl} · ${esc(titleFor(lvl))}</div></div></div>${bioText('')}${edit('')}</div>
-      <h2 class="section">Mein Gefährte</h2><div class="card charcard"><div class="char-top">
+      <h2 class="section">Mein Gefährte</h2>${petHere() ? '' : petWait()}<div class="card charcard" ${petHere() ? '' : 'hidden'}><div class="char-top">
         <div class="portrait pet">${petPortrait(pid, 84)}</div>
         <div class="grow"><div class="char-name">${esc(petName(pid))}</div>${pt ? `<div class="muted small">${pt.title} · Level ${lvl}</div><div class="muted small">${pt.desc}</div>` : ''}</div></div>
         ${ownedPets().length > 1 ? `<div class="pets">${ownedPets().map(id => `<button class="pet ${id === pid ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(petName(id))}">${petArt(id, 40)}</button>`).join('')}</div>` : ''}
@@ -1010,7 +1172,7 @@
         <button class="linkbtn small" data-action="stat-reset">Punkte zurücksetzen</button>
       </div>
       ${gearSection()}
-      <h2 class="section">Begleiter <small>${pleft} ${pleft === 1 ? 'Punkt' : 'Punkte'} frei</small></h2>
+      ${petHere() ? '' : '<h2 class="section">Begleiter</h2>' + petWait()}<div ${petHere() ? '' : 'hidden'}><h2 class="section">Begleiter <small>${pleft} ${pleft === 1 ? 'Punkt' : 'Punkte'} frei</small></h2>${pst && pst.grow ? `<div class="card small">🍼 Noch ${pst.grow.label}: wächst in ${pst.grow.next} ${pst.grow.next === 1 ? 'Tag' : 'Tagen'} weiter und wird stärker.</div>` : ''}
       <div class="card petcard">
         <div class="pets">${pets.map(id => `<button class="pet ${id === pet ? 'on' : ''}" data-action="pet" data-pet="${id}" aria-label="${esc(petName(id))}">${petArt(id, 40)}</button>`).join('')}</div>
         <div class="char-top" style="margin-top:12px">
@@ -1032,12 +1194,12 @@
           ${petImg(pet) ? '<button class="btn secondary small" data-action="pet-img-del">Bild entfernen</button>' : ''}
           <button class="linkbtn small" data-action="pet-stat-reset">Punkte zurücksetzen</button>
         </div>
-      </div>
+      </div></div>
       <h2 class="section">Gegner</h2>
       <p class="stage-hint">Wähle eine Stufe. Wer dir dort begegnet, entscheidet der Zufall.</p>
       ${AR.STAGES.map(s => { const ms = s.mons.map(id => AR.MONSTERS[id]); return `<div class="card stage">
-        <div class="row"><div class="grow"><b>${s.name}: ${s.title}</b><div class="muted small">Empfohlen ab Level ${s.id} · ${ms[0].coins} Münzen pro Sieg</div></div>
-          <button class="btn small" data-action="fight" data-stage="${s.id}" aria-label="${s.name} kämpfen" ${tokens ? '' : 'disabled'}>Kämpfen</button></div>
+        <div class="row"><div class="grow"><b>${s.name}: ${s.title}</b><div class="muted small">Empfohlen ab Level ${s.id} · ${ms[0].coins} Münzen pro Sieg</div>${s.id >= PET_STAGE ? `<div class="small">🐾 Nur mit Gefährten${petHere() ? '' : ' – deiner kommt an deinem 7. Tag'}</div>` : ''}</div>
+          <button class="btn small" data-action="fight" data-stage="${s.id}" aria-label="${s.name} kämpfen" ${tokens && (s.id < PET_STAGE || petHere()) ? '' : 'disabled'}>Kämpfen</button></div>
         <div class="stage-mons">${ms.map(m => `<div class="stage-mon"><div class="mon-ico">${window.qbMon ? window.qbMon(m.id, 64) : ''}</div><b>${m.name}</b><span class="muted">${m.desc}</span></div>`).join('')}</div></div>`; }).join('')}
       <p class="hint center">Jede erledigte Quest gibt eine Kampfmarke, jeder Kampf kostet eine. ${tokens ? '' : 'Erledige eine Quest, dann geht es weiter. '}Verlieren kostet nichts.</p>`;
   }
@@ -1046,9 +1208,10 @@
     const c = charOf(), stage = AR && AR.STAGES.find(s => s.id === +stageId);
     if (!c || !stage) return;
     if (fightTokens() <= 0) { toast('Erledige erst eine Quest', 'Jede erledigte Quest gibt eine Kampfmarke.'); return; }
+    if (stage.id >= PET_STAGE && !petHere()) { toast('Hier geht es nur mit Gefährten', 'Dein Kätzchen kommt an deinem 7. Tag.'); return; }
     const monId = pick(stage.mons), mon = AR.MONSTERS[monId];
     const pot = selectedPotion();
-    const ps = playerStats(pot ? AR.POTIONS[pot].buff : null), pst = petStats();
+    const ps = playerStats(pot ? AR.POTIONS[pot].buff : null), pst = petHere() ? petStats() : null;
     const seed = Math.floor(Math.random() * 2147483647);
     const r = AR.simulate(ps, mon, seed, pst);
     let coins = r.win ? mon.coins : 0, loot = null, trophy = false;
@@ -1248,6 +1411,8 @@
       <label class="switch"><input type="checkbox" id="p-drinks" ${drinksOn() ? 'checked' : ''}><span>Trinken eintragen und Pflanzen wachsen lassen</span></label>
       <label class="switch"><input type="checkbox" id="p-pay" ${state.settings.mealPayEnabled ? 'checked' : ''}><span>Mahlzeiten mit ${MEAL_PAY_COST} Münzen ausgleichen können (der Bonus gilt dann trotzdem)</span></label>
       <label class="switch"><input type="checkbox" id="p-meds" ${medsOn() ? 'checked' : ''}><span>XP-Bonus ×${fmtMult(MED_FACTOR)} nach der Einnahme von Medikamenten</span></label>
+      <span class="lbl" style="display:block;margin-top:8px">Belohnung für Tage mit allen Dailies</span>
+      <div class="chips">${[['gem', '💎 Edelsteine'], ['vase', '🌷 Blumenvase'], ['both', 'Beides']].map(([k, l]) => `<button class="chipbtn ${dayReward() === k ? 'active' : ''}" data-action="day-reward" data-id="${k}">${l}</button>`).join('')}</div>
       <label class="switch"><input type="checkbox" id="p-autodiff" ${autoDiffOn() ? 'checked' : ''}><span>Schwierigkeit automatisch vorschlagen (fragt nach dem Erledigen kurz „Wie war's?“)</span></label>
       <p class="hint">Alles lässt sich jederzeit ein- und ausschalten. Wenn etwas mal ausfällt, kostet das nichts.</p>
       <label class="field" style="margin-top:14px"><span class="lbl">Mein Tag endet um</span>
@@ -1402,7 +1567,8 @@
     const sum = (k, f) => alive(k).reduce((a, x) => a + ((x.ts || 0) >= from ? x[f] || 0 : 0), 0);
     const comps = alive('completions');
     const xp = sum('completions', 'xp');
-    const earned = sum('completions', 'coins') + sum('achievements', 'bonus') + sum('battles', 'coins');
+    const fromWeek = from ? weekKey(new Date(from)) : '';
+    const earned = sum('completions', 'coins') + sum('achievements', 'bonus') + sum('battles', 'coins') + fullWeeks().filter(w => w >= fromWeek).length * WEEK_BONUS; // volle Wochen (alle Dailies Mo–So)
     const spent = ['purchases', 'meals', 'gear', 'potions', 'furniture'].reduce((a, k) => a + sum(k, 'cost'), 0);
     return { xp, coins: Math.max(0, earned - spent), comps };
   }
@@ -1437,7 +1603,7 @@
     return { cur, best: Math.max(best, cur) };
   }
   function computeStats() {
-    const { xp, comps } = totals();
+    const { xp } = totals(), comps = totals().comps.filter(c => !c.token); // Nachgetragenes zählt nicht für Erfolge
     const st = streaks();
     const count = (k) => comps.reduce((m, c) => { m[c[k]] = (m[c[k]] || 0) + 1; return m; }, {});
     const perDay = count('date');
@@ -1681,7 +1847,12 @@
         events.push({ kind: 'wear', slot: w.slot, part: w.p });
       }
     }
+    const wasFull = fullDays().has(c.date), weekBefore = weekSlots().filter(s => s === 'full').length;
     put('completions', c);
+    if (q.type === 'daily' && !wasFull && fullDays().has(c.date)) {
+      const wk = weekSlots().filter(s => s === 'full').length;
+      setTimeout(() => toast(wk === 7 && weekBefore === 6 ? `🏆 Volle Woche! +${WEEK_BONUS} 🪙` : `${gemOn() ? '💎' : '🌷'} Alle Dailies geschafft!`, `${gemOn() ? 'Ein neuer Edelstein im Gürtel' : 'Eine neue Blume in der Vase'}${gemOn() && vaseOn() ? ' und eine Blume in der Vase' : ''}. ${wk}/7 diese Woche.`), 2400);
+    }
     const after = levelInfo(totals().xp).level;
     for (let L = before + 1; L <= after; L++) {
       const lid = 'L' + L + (state.settings.freshFrom ? '-' + state.settings.freshFrom : ''); // nach einem Neuanfang gibt es die Geschenke wieder
@@ -1828,11 +1999,11 @@
   // Hinweis auf die Arena: beim ersten Mal als Fenster, danach höchstens einmal am Tag als kleine Leiste.
   // Wer schon gekämpft hat, bekommt das Fenster nicht mehr.
   const FIGHT_HINT = 'questbuch.fighthint';
-  const arenaIntroDue = () => !!AR && !state.settings.fightHint && !alive('battles').length;
+  const arenaIntroDue = () => !!AR && isOpen('arena') && !state.settings.fightHint && !alive('battles').length;
   const openArena = () => { tab = 'arena'; render(); window.scrollTo(0, 0); };
   function fightBar(tries = 40) {
     const key = owner + '|' + today();
-    if (!AR || !charOf() || tab === 'arena' || !fightTokens() || lsGet(FIGHT_HINT) === key) return;
+    if (!AR || !isOpen('arena') || !charOf() || tab === 'arena' || !fightTokens() || lsGet(FIGHT_HINT) === key) return;
     if (modalOpen || eventQueue.length || document.querySelector('.updatebar')) { if (tries) setTimeout(() => fightBar(tries - 1), 1000); return; }
     lsSet(FIGHT_HINT, key);
     const n = fightTokens(), bar = document.createElement('div');
@@ -1910,6 +2081,8 @@
   function render() {
     if (tab !== 'profile') charEdit = false;
     if (houseDrag) { renderHero(); return; } // nicht mitten im Ziehen neu zeichnen
+    if (!tabOpen(tab)) tab = 'today';
+    document.querySelectorAll('#tabs button').forEach(b => { b.hidden = !tabOpen(b.dataset.tab); });
     renderHero();
     const v = $('#view');
     const fn = { today: viewToday, quests: viewQuests, arena: viewArena, rewards: viewRewards, collection: viewCollection, profile: viewProfile }[tab];
@@ -2029,6 +2202,7 @@
       html += `<div class="card small">🎉 Heute geschafft: <b>${todayComps.length}</b> ${todayComps.length === 1 ? 'Quest' : 'Quests'} · <span class="xp">${xp} XP</span></div>`;
     }
 
+    html += introCard();
     html += pushLostCard();
     html += dayCards();
     html += reviewCard();
@@ -2041,7 +2215,9 @@
     if (daily.length) {
       const doneN = daily.filter(isDone).length;
       html += `<h2 class="section">Tägliche Quests <small>${doneN}/${daily.length}</small></h2>`;
+      html += weekStripCard();
       html += sortDone(daily).map(x => questRow(x.q, { done: x.d })).join('');
+      html += makeupCard();
     }
     if (weekly.length) {
       const doneN = weekly.filter(q => perWeek(q) > 1 ? weekCount(q) >= perWeek(q) : isDone(q)).length;
@@ -2134,13 +2310,14 @@
       const furnRow = (it, locked) => `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
           <div class="grow"><b>${it.n}</b> <small class="muted">im Besitz: ${furnCount(it.id)}</small><div class="muted small">${it.d}</div></div>
           ${locked ? lockTag(it.id) : `<button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="buy-furn" data-id="${it.id}">${it.price} ${coin}</button>`}</div>`;
-      if (CH) html += `<h2 class="section">Kleiderschrank</h2>` + shopWear().sort((a, b) => a.p.get.lvl - b.p.get.lvl || a.p.get.price - b.p.get.price).map(({ slot, p }) => {
+      if (CH && !isOpen('char')) html += lockLine('char');
+      else if (CH) html += `<h2 class="section">Kleiderschrank</h2>` + shopWear().sort((a, b) => a.p.get.lvl - b.p.get.lvl || a.p.get.price - b.p.get.price).map(({ slot, p }) => {
         const own = gearOwned(wearKey(slot, p.id)), locked = !own && playerLevel() < p.get.lvl;
         return `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate">${CH.svg({ ...lookOf(), [slot]: p.id }, 54, slot === 'hat' || slot === 'neck' ? 'bust' : 'full')}</div>
           <div class="grow"><b>${esc(p.n)}</b><div class="muted small">${CH.SLOTS.find(s => s.id === slot).label} für deinen Charakter</div></div>
           ${locked ? `<span class="locktag">ab Level ${p.get.lvl}</span>` : own ? '<span class="muted small">gehört dir ✓</span>' : `<button class="btn small ${coins < p.get.price ? 'secondary' : ''}" data-action="wear-buy" data-slot="${slot}" data-id="${p.id}">${p.get.price} ${coin}</button>`}</div>`;
       }).join('') + '<p class="hint center">Mehr zum Anziehen gibt es mit Arena-Ausrüstung und als Jahreszeit-Bonus. <button class="linkbtn small" data-action="char-open">Charakter gestalten</button></p>';
-      if (HO.GARDEN) html += `<h2 class="section">Garten</h2>` + shopShelf(byPrice(HO.FURN).filter(it => it.garden), () => false, furnRow);
+      if (HO.GARDEN && isOpen('garden')) html += `<h2 class="section">Garten</h2>` + shopShelf(byPrice(HO.FURN).filter(it => it.garden), () => false, furnRow);
       html += `<h2 class="section">Möbel</h2>` + shopShelf(byPrice(HO.FURN).filter(it => !it.garden), () => false, (it, locked) => `<div class="card row shopitem${locked ? ' locked' : ''}"><div class="gplate r-${it.r}">${ico('furn', it.id, 50)}</div>
           <div class="grow"><b>${it.n}</b> <small class="muted">im Besitz: ${furnCount(it.id)}</small><div class="muted small">${it.d}</div></div>
           ${locked ? lockTag(it.id) : `<button class="btn small ${coins < it.price ? 'secondary' : ''}" data-action="buy-furn" data-id="${it.id}">${it.price} ${coin}</button>`}</div>`);
@@ -2165,8 +2342,9 @@
       <button class="chipbtn ${collectionView === 'ach' ? 'active' : ''}" data-action="cview" data-v="ach">🏆 Erfolge ${unlocked}/${ACHIEVEMENTS.length}</button>
       <button class="chipbtn ${collectionView === 'items' ? 'active' : ''}" data-action="cview" data-v="items">🎒 Inventar ${found}/${ITEMS.length}</button>
       ${AR ? `<button class="chipbtn ${collectionView === 'tro' ? 'active' : ''}" data-action="cview" data-v="tro">🏅 Trophäen ${Object.keys(tro).length}/${Object.keys(AR.TROPHIES).length}</button>` : ''}
-      <button class="chipbtn ${collectionView === 'home' ? 'active' : ''}" data-action="cview" data-v="home">🏡 Zuhause</button>
+      ${isOpen('home') ? `<button class="chipbtn ${collectionView === 'home' ? 'active' : ''}" data-action="cview" data-v="home">🏡 Zuhause</button>` : ''}
     </div><div style="height:12px"></div>`;
+    if (collectionView === 'home' && !isOpen('home')) collectionView = 'ach';
     if (collectionView === 'home') return html + viewHome();
     if (collectionView === 'ach') {
       html += `<div class="grid">` + ACHIEVEMENTS.map(a => {
@@ -2192,7 +2370,7 @@
   }
 
   function viewProfile() {
-    if (charEdit && CH) return viewCharMaker();
+    if (charEdit && CH && isOpen('char')) return viewCharMaker();
     const s = computeStats();
     const st = streaks();
     let html = `<h2 class="section" style="margin-top:18px">Profil</h2>
@@ -2201,8 +2379,8 @@
         <span class="lbl">Anrede</span>
         <div class="chips">${Object.entries(GENDERS).map(([k, l]) => `<button class="chipbtn ${gender() === k ? 'active' : ''}" data-action="gender" data-g="${k}">${l} · ${esc(TITLES[3][{ f: 1, m: 2, n: 3 }[k]])}</button>`).join('')}</div>
         <span class="lbl" style="display:block;margin-top:12px">Avatar</span>
-        <div class="chips">${CH ? `<button class="chipbtn avatar-pick ${state.settings.avatar === 'look' ? 'active' : ''}" data-action="avatar" data-a="look" aria-label="Eigener Charakter">${avatarIcon('look', 34)}</button>` : ''}${avatarList().map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${avatarIcon(a, 34)}</button>`).join('')}</div>
-        ${CH ? '<button class="btn small" data-action="char-open" style="margin-top:10px">✂️ Charakter gestalten</button>' : ''}
+        <div class="chips">${CH && isOpen('char') ? `<button class="chipbtn avatar-pick ${state.settings.avatar === 'look' ? 'active' : ''}" data-action="avatar" data-a="look" aria-label="Eigener Charakter">${avatarIcon('look', 34)}</button>` : ''}${avatarList().map(a => `<button class="chipbtn avatar-pick ${state.settings.avatar === a ? 'active' : ''}" data-action="avatar" data-a="${a}">${avatarIcon(a, 34)}</button>`).join('')}</div>
+        ${CH && isOpen('char') ? '<button class="btn small" data-action="char-open" style="margin-top:10px">✂️ Charakter gestalten</button>' : ''}
       </div>
       ${aboutCards()}
       ${optionsCard()}
@@ -2883,6 +3061,10 @@
       case 'fight': startFight(t.dataset.stage); break;
       case 'buy-gear': buyGear(id); break;
       case 'buy-potion': buyPotion(id); break;
+      case 'intro-ok': introSeen(id); break;
+      case 'intro-go': introGo(id); break;
+      case 'makeup': makeupDialog(); break;
+      case 'day-reward': if (['gem', 'vase', 'both'].includes(id)) setSettings({ dayReward: id }); break;
       case 'char-open': charEdit = true; tab = 'profile'; render(); window.scrollTo(0, 0); break;
       case 'char-done': charEdit = false; render(); window.scrollTo(0, 0); break;
       case 'wear-tab': charSlot = id; render(); break;
